@@ -1,13 +1,12 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
-import type { AuthError, AuthSession, User } from "./types";
+import { AuthContext, type AuthContextValue } from "./useAuth";
+import type { AuthError, User } from "./types";
 import {
   clearSession,
   createUser,
@@ -26,68 +25,7 @@ import {
   type AuthResponseDto,
 } from "../lib/api-client";
 
-interface AuthContextValue {
-  user: User | null;
-  token: string | null;
-  isAuthenticated: boolean;
-  isReady: boolean;
-  /**
-   * User **vừa được tạo** (hoặc vừa được nhận từ Admin) → cần onboarding.
-   *
-   * Lấy từ `isNewUser` của `POST /api/auth/google`. Đăng nhập thường và
-   * `POST /api/auth/refresh` luôn trả `false`.
-   *
-   * Spec: `FE_CHANGES.md` mục 1.1.
-   */
-  isNewUser: boolean;
-  /**
-   * User đã hoàn tất onboarding chưa (`GET /api/me` → `onboardingCompleted`).
-   *
-   * `undefined` = chưa biết (đang tải). `false` = phải làm onboarding.
-   */
-  onboardingCompleted: boolean | undefined;
-  /**
-   * Đánh dấu onboarding đã hoàn tất — gọi sau khi `POST /api/me/onboarding`
-   * thành công để cỡng cổng gate ngay (không phải chờ refetch `/api/me`).
-   */
-  markOnboardingCompleted: () => void;
-  /**
-   * Refetch `GET /api/me` để đồng bộ lại profile (tên, role, gói, onboarding).
-   *
-   * Dùng sau khi BE trả dữ liệu mới ở endpoint khác (VD: onboarding, đổi
-   * gói, admin sửa user) → tránh phải F5 để thấy.
-   */
-  refreshProfile: () => Promise<void>;
-  login: (
-    email: string,
-    password: string,
-  ) => Promise<{ ok: true; session: AuthSession } | { ok: false; error: AuthError }>;
-  register: (
-    name: string,
-    email: string,
-    password: string,
-  ) => Promise<{ ok: true; session: AuthSession } | { ok: false; error: AuthError }>;
-  /**
-   * Tạo tài khoản mới KHÔNG auto-login.
-   * Dùng cho flow "đăng ký xong phải đăng nhập lại" — tránh bị ProtectedRoute
-   * đẩy sang /onboarding giữa chừng vì user vừa tạo lại authenticated.
-   * Trả về user (đã normalize email) để Register có thể prefill vào form Login.
-   *
-   * @deprecated Không còn dùng — /register giờ đăng ký bằng Google (GIS) nên
-   * không còn form email/mật khẩu. Giữ lại để không vỡ API cũ.
-   */
-  createAccount: (
-    name: string,
-    email: string,
-    password: string,
-  ) => Promise<{ ok: true; user: User } | { ok: false; error: AuthError }>;
-  loginWithGoogle: (idToken: string) => Promise<
-    { ok: true; session: AuthSession } | { ok: false; error: AuthError }
-  >;
-  logout: () => void;
-}
 
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -126,13 +64,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Với backend thật: đọc access token từ localStorage → gọi /api/me để lấy profile.
   // Với mock (chưa có token): fallback về logic localStorage cũ.
   useEffect(() => {
-    const session = readSession();
-    const token = getAccessToken();
-    if (token) {
-      // Có token → fetch user từ BE
-      getMe().then((res) => {
+    let active = true;
+    void (async () => {
+      const session = readSession();
+      if (getAccessToken()) {
+        const res = await getMe();
+        if (!active) return;
         if (res.ok) {
-          const u: User = {
+          setUser({
             id: res.data.id,
             email: res.data.email ?? "",
             name: res.data.fullName ?? "Người dùng",
@@ -140,26 +79,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             avatarUrl: res.data.avatarUrl ?? undefined,
             role: res.data.role ?? null,
             onboardingCompleted: res.data.onboardingCompleted,
-          };
-          setUser(u);
+          });
           setToken(getAccessToken());
           setOnboardingCompleted(res.data.onboardingCompleted);
         }
-        setIsReady(true);
-      });
-    } else if (session) {
-      // Mock fallback
-      const u = findUserByEmail(session.email);
-      if (u) {
-        setUser(u);
-        setToken(session.token);
       } else {
-        clearSession();
+        await Promise.resolve();
+        if (!active) return;
+        if (session) {
+          const localUser = findUserByEmail(session.email);
+          if (localUser) {
+            setUser(localUser);
+            setToken(session.token);
+          } else {
+            clearSession();
+          }
+        }
       }
       setIsReady(true);
-    } else {
-      setIsReady(true);
-    }
+    })();
+    return () => { active = false; };
   }, []);
 
   const markOnboardingCompleted = useCallback(() => {
@@ -346,12 +285,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used within an <AuthProvider>");
-  }
-  return ctx;
 }

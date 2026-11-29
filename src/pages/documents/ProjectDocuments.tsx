@@ -6,7 +6,8 @@ import {
   type DocumentTag,
   type ProjectDocumentDto,
 } from "../../lib/api-client";
-import { useCenterToast, CenterToasts } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   AddDocumentModal,
   DeleteDocumentModal,

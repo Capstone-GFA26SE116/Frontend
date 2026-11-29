@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import { ProjectErrorDialog } from "./ProjectErrorDialog";
 import {
   rawServerMessage,

@@ -53,7 +53,7 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
-import { useCenterToast } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   classifyChatError,
   deriveScreenState,

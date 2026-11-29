@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../../auth/AuthContext";
+import { useAuth } from "../../auth/useAuth";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
 import { useGoogleCalendar } from "../../hooks/useGoogleCalendar";
 import { GoogleCalendarSyncDialog } from "../../components/GoogleCalendarSyncDialog";

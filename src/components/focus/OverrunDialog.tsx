@@ -5,7 +5,8 @@ import {
   type OverrunResponse,
 } from "../../lib/api-client";
 import { describeSlotOverlapError } from "../schedule/slot-overlap";
-import { CenterToasts, useCenterToast } from "../Toast";
+import { CenterToasts } from "../Toast";
+import { useCenterToast } from "../useCenterToast";
 import "./overrun-dialog.css";
 
 /**

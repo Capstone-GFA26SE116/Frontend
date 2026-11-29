@@ -7,7 +7,8 @@ import {
   type ProjectDocumentDto,
   type ProjectDocumentListItemDto,
 } from "../../lib/api-client";
-import { useCenterToast, CenterToasts } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   DeleteDocumentModal,
   DocumentRow,

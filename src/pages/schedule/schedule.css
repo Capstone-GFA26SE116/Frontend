@@ -179,7 +179,12 @@
   outline: 2px solid var(--sch-primary);
   outline-offset: 2px;
 }
-.sch-icon-btn .material-symbols-outlined { font-size: 20px; }
+.sch-icon-btn .material-symbols-outlined {
+  max-width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  font-size: 20px;
+}
 
 .sch-icon-12 { font-size: 12px !important; }
 .sch-icon-14 { font-size: 14px !important; }

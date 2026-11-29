@@ -5,7 +5,8 @@ import {
   ProposalDialog,
 } from "../../components/ScheduleProposal";
 import { useScheduleProposal } from "../../components/schedule-proposal-logic";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import { GoogleCalendarSyncDialog } from "../../components/GoogleCalendarSyncDialog";
 import { SlotFocusPanel } from "../../components/focus/SlotFocusPanel";
 import { SlotFocusActions } from "../../components/focus/SlotFocusActions";
@@ -608,6 +609,21 @@ function pickAccentForDay(
 }
 
 
+/** Bảng màu xoay vòng cho project spans (khi ở /schedule all-projects). */
+const PROJECT_COLORS = [
+  "#4EDEA3", // secondary (green)
+  "#C0C1FF", // primary (lavender)
+  "#FFB4AB", // error (coral)
+  "#FFD479", // amber
+  "#9DC8FF", // sky
+  "#FF9CD8", // pink
+];
+const colorForProject = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
+  return PROJECT_COLORS[Math.abs(h) % PROJECT_COLORS.length];
+};
+
 export function SchedulePage() {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
@@ -671,8 +687,6 @@ export function SchedulePage() {
    * và hiển thị đúng 7 cột (T2, T3, T4, T5, T6, T7, CN).
    */
   const [weekStart, setWeekStart] = useState<Date>(() => startOfWeek(new Date()));
-  /** Lưu anchor ban đầu của project span, để "Jump to span" quay lại. */
-  const [spanAnchor, setSpanAnchor] = useState<Date | null>(null);
 
   /* data */
   const [tasks, setTasks] = useState<TaskDto[]>([]);
@@ -1873,21 +1887,6 @@ export function SchedulePage() {
    * (Kiểu ProjectSpan đã được khai báo ở top-level file.)
    */
 
-  /** Bảng màu xoay vòng cho project spans (khi ở /schedule all-projects). */
-  const PROJECT_COLORS = [
-    "#4EDEA3", // secondary (green)
-    "#C0C1FF", // primary (lavender)
-    "#FFB4AB", // error (coral)
-    "#FFD479", // amber
-    "#9DC8FF", // sky
-    "#FF9CD8", // pink
-  ];
-  const colorForProject = (id: string) => {
-    let h = 0;
-    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-    return PROJECT_COLORS[Math.abs(h) % PROJECT_COLORS.length];
-  };
-
   const projectSpans = useMemo<ProjectSpan[]>(() => {
     if (project) {
       // Single-project mode: 1 span duy nhất
@@ -2002,32 +2001,6 @@ export function SchedulePage() {
     return pickAccentForDay(day, projectSpans, tasks, subtasks);
   }, [projectSpans, tasks, subtasks]);
 
-  /**
-   * Lưu anchor của project span để nút "Jump to span" quay lại được.
-   * Chỉ ghi nhớ — KHÔNG tự setAnchor, để vào trang luôn dừng ở hôm nay.
-   */
-  useEffect(() => {
-    if (projectSpan) {
-      // Đặt anchor vào khoảng giữa span để bao quát dễ nhìn
-      const mid = new Date(
-        (projectSpan.start.getTime() + projectSpan.end.getTime()) / 2,
-      );
-      setSpanAnchor((prev) => prev ?? mid);
-    }
-  }, [projectSpan]);
-
-  /**
-   * Anchor mặc định = HÔM NAY.
-   *
-   * Trước đây có effect setAnchor(spanAnchor) để nhảy vào giữa project span.
-   * Điều đó khiến vào trang Schedule lịch bị dời sang tuần/tháng khác — user
-   * phải tự bấm "Today" mới về đúng ngày hiện tại.
-   *
-   * Nay `anchor` khởi tạo sẵn là `new Date()` nên vào trang là đúng tuần/tháng
-   * của hôm nay. Nút "Jump to span" vẫn dùng `spanAnchor` để nhảy khi user
-   * muốn xem đúng khoảng thời gian của project.
-   */
-
   /** Helper: anchor hiện tại có nằm ngoài project span không? */
   const outsideSpan = useMemo<boolean>(() => {
     if (!projectSpan) return false;
@@ -2039,8 +2012,8 @@ export function SchedulePage() {
   }, [projectSpan, range]);
 
   function jumpToSpan() {
-    if (!spanAnchor) return;
-    setAnchor(spanAnchor);
+    if (!projectSpan) return;
+    setAnchor(new Date((projectSpan.start.getTime() + projectSpan.end.getTime()) / 2));
   }
 
   /* Week board — 7 ngày (tuần lịch T2 → CN) ở cả view Tuần lẫn view Gantt */
@@ -2924,7 +2897,7 @@ function WeekBoard({
           <div
             key={d.key}
             className={`sch-tg__head${isToday ? " sch-tg__head--today" : ""}${d.rest ? " sch-tg__head--rest" : ""}`}
-            style={accent ? { ["--accent-color" as any]: accent.accent.color } : undefined}
+            style={accent ? ({ "--accent-color": accent.accent.color } as CSSProperties) : undefined}
           >
             <span className="sch-tg__dow">
               {WEEKDAY_LABELS[d.date.getDay() === 0 ? 6 : d.date.getDay() - 1]}
@@ -3014,7 +2987,7 @@ function WeekBoard({
           <div
             key={d.key}
             className={`sch-tg__col${isToday ? " sch-tg__col--today" : ""}${d.rest ? " sch-tg__col--rest" : ""}`}
-            style={accent ? { ["--accent-color" as any]: accent.accent.color } : undefined}
+            style={accent ? ({ "--accent-color": accent.accent.color } as CSSProperties) : undefined}
             onClick={onCellClick ? () => onCellClick(d.date) : undefined}
           >
             {timed.length === 0 && <div className="sch-tg__empty">No events</div>}
@@ -3366,10 +3339,10 @@ function MonthGrid({
             <div
               key={d.key}
               className={`sch-month__cell${d.rest ? " sch-month__cell--off" : ""}${isToday ? " sch-month__cell--today" : ""}${inSpan ? " sch-month__cell--in-span" : ""}${multi ? " sch-month__cell--multi" : ""}`}
-              style={primary ? {
-                ["--accent-color" as any]: primary.sp.color,
-                ["--accent-bg" as any]: `${primary.sp.color}1A`,
-              } : undefined}
+              style={primary ? ({
+                "--accent-color": primary.sp.color,
+                "--accent-bg": `${primary.sp.color}1A`,
+              } as CSSProperties) : undefined}
               onClick={onCellClick ? () => onCellClick(d.date) : undefined}
             >
               {/* Single-accent strip bar ở đáy (màu project chính) */}
@@ -4465,7 +4438,7 @@ function EventDetailModal({
         event.slotPlannedMinutes ??
         undefined,
     };
-  }, [focusSlotId, slotId, slot, event, focusBlock]);
+  }, [focusSlotId, slotId, slot, event]);
 
   /** Task sở hữu slot đang focus (fallback về task của event). */
   const focusTaskId = focusInfo.taskId;

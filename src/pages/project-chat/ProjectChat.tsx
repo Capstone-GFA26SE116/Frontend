@@ -86,7 +86,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
     void getPendingScheduleProposal().then((result) => {
       if (!result.ok || !result.data || scopeChosen.current) return;
       const pending = result.data;
-      const slots = pending.slots.flatMap((slot) => slot.taskId ? [{
+      const slots = (pending.slots ?? []).flatMap((slot) => slot.taskId ? [{
         slot_id: slot.id,
         task_id: slot.taskId,
         subtask_id: slot.subTaskId,

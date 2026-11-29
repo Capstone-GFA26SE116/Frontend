@@ -422,7 +422,9 @@ async function apiFetch<T>(
 
     // Nếu 401 → thử refresh
     if (res.status === 401 && canRefresh) {
+      options.signal?.throwIfAborted();
       const refreshed = await tryRefresh(token);
+      options.signal?.throwIfAborted();
       if (refreshed.ok) {
         // Gọi lại request với token mới
         const newToken = getAccessToken();
@@ -458,7 +460,7 @@ async function apiFetch<T>(
       }
       if (!refreshed.ok && refreshed.rejected && getAccessToken() === token) {
         clearTokens();
-        if (!isDemoMode()) window.location.href = "/login";
+        if (!isDemoMode() && window.location.pathname !== "/login") window.location.href = "/login";
         return { ok: false, error: "session_expired", status: 401 };
       }
       return { ok: false, error: "Không thể làm mới phiên. Vui lòng thử lại.", status: 401 };
@@ -527,6 +529,9 @@ function tryRefresh(requestToken: string): Promise<RefreshResult> {
   if (!refreshToken) return Promise.resolve({ ok: false, rejected: true });
   if (refreshInFlight?.token === refreshToken) return refreshInFlight.promise;
 
+  const refreshRequest = new AbortController();
+  const timeout = setTimeout(() => refreshRequest.abort(), 10_000);
+
   // The backend revokes sessions when a rotated refresh token is reused.
   const refreshSession = async (): Promise<RefreshResult> => {
     const current = getAccessToken();
@@ -537,9 +542,11 @@ function tryRefresh(requestToken: string): Promise<RefreshResult> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refreshToken }),
+      signal: refreshRequest.signal,
     });
     if (!refresh.ok) return { ok: false, rejected: refresh.status === 401 };
     const data = await refresh.json();
+    refreshRequest.signal.throwIfAborted();
     if (getRefreshToken() !== refreshToken) {
       return getAccessToken() ? { ok: true } : { ok: false, rejected: false };
     }
@@ -551,9 +558,12 @@ function tryRefresh(requestToken: string): Promise<RefreshResult> {
   };
 
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  const promise = (locks ? locks.request("metanoia:auth-refresh", refreshSession) : refreshSession())
+  const promise = (locks
+    ? locks.request("metanoia:auth-refresh", { signal: refreshRequest.signal }, refreshSession)
+    : refreshSession())
     .catch((): RefreshResult => ({ ok: false, rejected: false }))
     .finally(() => {
+      clearTimeout(timeout);
       if (refreshInFlight?.promise === promise) refreshInFlight = null;
     });
   refreshInFlight = { token: refreshToken, promise };
@@ -678,8 +688,8 @@ export interface MeResponse {
   reminderLeadMinutes?: number;
 }
 
-export async function getMe(): Promise<ApiResult<MeResponse>> {
-  const res = await get<MeResponse>("/api/me");
+export async function getMe(signal?: AbortSignal): Promise<ApiResult<MeResponse>> {
+  const res = await apiFetch<MeResponse>("/api/me", { method: "GET", signal });
   /* MOCK: nếu đã từng gọi PUT /api/me/profile trong phiên này, áp overlay
      để lần load sau vẫn thấy tên mới (BE thật sẽ tự lưu — overlay này
      chỉ để test FE trước khi BE ready). */

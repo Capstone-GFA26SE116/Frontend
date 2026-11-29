@@ -60,45 +60,58 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     boolean | undefined
   >(undefined);
 
-  // Khôi phục session khi mount.
-  // Với backend thật: đọc access token từ localStorage → gọi /api/me để lấy profile.
-  // Với mock (chưa có token): fallback về logic localStorage cũ.
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      if (active) setIsReady(true);
+    }, 10_000);
+
     void (async () => {
-      const session = readSession();
-      if (getAccessToken()) {
-        const res = await getMe();
-        if (!active) return;
-        if (res.ok) {
-          setUser({
-            id: res.data.id,
-            email: res.data.email ?? "",
-            name: res.data.fullName ?? "Người dùng",
-            createdAt: new Date().toISOString(),
-            avatarUrl: res.data.avatarUrl ?? undefined,
-            role: res.data.role ?? null,
-            onboardingCompleted: res.data.onboardingCompleted,
-          });
-          setToken(getAccessToken());
-          setOnboardingCompleted(res.data.onboardingCompleted);
-        }
-      } else {
-        await Promise.resolve();
-        if (!active) return;
-        if (session) {
-          const localUser = findUserByEmail(session.email);
-          if (localUser) {
-            setUser(localUser);
-            setToken(session.token);
-          } else {
-            clearSession();
+      try {
+        const session = readSession();
+        if (getAccessToken()) {
+          const res = await getMe(controller.signal);
+          if (!active || controller.signal.aborted) return;
+          if (res.ok && res.data?.id) {
+            setUser({
+              id: res.data.id,
+              email: res.data.email ?? "",
+              name: res.data.fullName ?? "Người dùng",
+              createdAt: new Date().toISOString(),
+              avatarUrl: res.data.avatarUrl ?? undefined,
+              role: res.data.role ?? null,
+              onboardingCompleted: res.data.onboardingCompleted,
+            });
+            setToken(getAccessToken());
+            setOnboardingCompleted(res.data.onboardingCompleted);
+          }
+        } else {
+          await Promise.resolve();
+          if (!active || controller.signal.aborted) return;
+          if (session) {
+            const localUser = findUserByEmail(session.email);
+            if (localUser) {
+              setUser(localUser);
+              setToken(session.token);
+            } else {
+              clearSession();
+            }
           }
         }
+      } catch (error) {
+        console.warn("Session restore failed", error);
+      } finally {
+        window.clearTimeout(timeout);
+        if (active) setIsReady(true);
       }
-      setIsReady(true);
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
   const markOnboardingCompleted = useCallback(() => {

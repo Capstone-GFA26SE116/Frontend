@@ -585,7 +585,6 @@ export function ProjectsPage() {
       } catch (err) {
         // Network/exception (e.g. backend down, CORS, offline) — log so the
         // dev can see it in DevTools console.
-        // eslint-disable-next-line no-console
         console.error("[createClient] network/exception:", err);
         setClientSubmitting(false);
         showToast(
@@ -598,7 +597,6 @@ export function ProjectsPage() {
       setClientSubmitting(false);
 
       if (!res.ok) {
-        // eslint-disable-next-line no-console
         console.error("[createClient] backend returned error:", res.error, res);
         const status = res.status ? ` [HTTP ${res.status}]` : "";
         const hint =
@@ -724,7 +722,7 @@ export function ProjectsPage() {
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [modalOpen, clientInlineOpen]);
+  }, [modalOpen, clientInlineOpen, clientSubmitting]);
 
   return (
     <div className="proj">
@@ -2248,7 +2246,7 @@ function ProjectCard(p: ProjectCardProps) {
           <Link
             to={`/projects/${prj.id}/chat`}
             className="proj-action proj-action--ai proj-action--flex"
-            title="Chat with AI about this project — it proposes milestones + tasks, you review and apply"
+            title="Discuss the brief, review suggested work and choose when to schedule it"
             onClick={(e) => e.stopPropagation()}
           >
             <span className="material-symbols-outlined proj-action-icon">

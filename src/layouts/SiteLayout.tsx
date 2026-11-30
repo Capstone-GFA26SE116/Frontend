@@ -1,6 +1,6 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext";
+import { useAuth } from "../auth/useAuth";
 import { isAdminUser } from "../auth/types";
 import { MetanoiaLogo } from "../components/MetanoiaLogo";
 import { useGoogleCalendar } from "../hooks/useGoogleCalendar";

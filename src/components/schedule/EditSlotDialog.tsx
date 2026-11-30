@@ -43,7 +43,7 @@ export function EditSlotDialog({
   /** Gọi sau khi PUT thành công → cha refetch lịch. */
   onSaved?: () => void;
 }) {
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [slot, setSlot] = useState<ScheduleSlotDto | null>(null);
 
@@ -106,9 +106,6 @@ export function EditSlotDialog({
   useEffect(() => {
     if (!open || !slotId) return;
     let cancelled = false;
-    setLoading(true);
-    setAlert(null);
-    setConfirming(null);
     void (async () => {
       const res = await getScheduleSlot(slotId);
       if (cancelled) return;

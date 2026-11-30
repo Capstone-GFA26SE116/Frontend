@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { CenterToasts, useCenterToast } from "../Toast";
+import { CenterToasts } from "../Toast";
+import { useCenterToast } from "../useCenterToast";
 import { ACTION_TYPE_MESSAGES } from "./focus-logic";
 import { useNotificationsContext } from "./notifications-context-state";
 import "./focus.css";

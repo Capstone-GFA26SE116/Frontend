@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   importProjects,
   previewProjectImport,
@@ -9,6 +10,7 @@ import {
   type ImportPreviewProjectDto,
   type ImportPreviewResponseDto,
 } from "../../lib/api-client";
+import { ExcelPlanImport } from "./ExcelPlanImport";
 import "./project-import.css";
 
 /* ===========================================================
@@ -21,7 +23,7 @@ import "./project-import.css";
  *   2) Sửa tên / hạn / mô tả, bỏ bớt dự án
  *      → POST /projects/import (tạo dự án thật)
  *
- * Mỗi dự án được tạo kèm 1 cuộc chat sẵn có → mở thẳng `/projects/:id/execution`.
+ * Mỗi dự án được tạo kèm 1 cuộc chat sẵn có → mở thẳng `/projects/:id/chat`.
  *
  * Lưu ý: Gói Free không dùng được bước xem trước (403 `plan_feature_locked`).
  *
@@ -66,6 +68,13 @@ function fmtBytes(bytes: number): string {
 }
 
 export function ProjectImportPage() {
+  const [briefMode, setBriefMode] = useState(false);
+  return briefMode
+    ? <BriefProjectImport onSwitch={() => setBriefMode(false)} />
+    : <ExcelPlanImport onSwitch={() => setBriefMode(true)} />;
+}
+
+function BriefProjectImport({ onSwitch }: { onSwitch: () => void }) {
   const navigate = useNavigate();
   const [toasts, toast] = useCenterToast();
 
@@ -199,6 +208,8 @@ export function ProjectImportPage() {
       language,
       projects: kept.map((e) => ({
         name: e.name.trim(),
+        brief: e.brief ?? "",
+        source: e.source,
         description: e.description?.trim() || null,
         deadline: e.deadline || null,
       })),
@@ -221,7 +232,7 @@ export function ProjectImportPage() {
     // Mở dự án đầu tiên (đã có sẵn 1 cuộc chat) — theo spec BE.
     const first = created[0];
     if (first) {
-      navigate(`/projects/${first.project_id}/execution`);
+      navigate(`/projects/${first.project_id}/chat`);
       return;
     }
     navigate("/projects");
@@ -260,6 +271,9 @@ export function ProjectImportPage() {
             File xlsx, csv, pdf, docx, txt hoặc md (tối đa 20 MB). AI đọc ra
             danh sách dự án để bạn xem trước, sửa hoặc bỏ bớt trước khi tạo.
           </p>
+          <button type="button" className="pim-btn pim-btn--ghost" onClick={onSwitch} disabled={previewing || importing}>
+            Nhập kế hoạch Excel
+          </button>
         </header>
 
         {error && (

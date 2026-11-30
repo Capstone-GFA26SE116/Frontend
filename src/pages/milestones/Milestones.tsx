@@ -8,7 +8,8 @@ import {
 import { createPortal } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   createMilestone,
   deleteMilestone,

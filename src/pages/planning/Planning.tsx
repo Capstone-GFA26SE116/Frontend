@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   createMilestone,
   createScheduleSlot,
@@ -137,6 +138,10 @@ type MilestoneStatus =
  * ============================================================ */
 export function PlanningPage() {
   const { projectId } = useParams<{ projectId: string }>();
+  return <ProjectPlanning key={projectId} projectId={projectId} />;
+}
+
+function ProjectPlanning({ projectId }: { projectId?: string }) {
   const navigate = useNavigate();
 
   /* project */
@@ -403,8 +408,6 @@ export function PlanningPage() {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    setProjectLoading(true);
-    setProjectError(null);
     void getProject(projectId).then((res) => {
       if (cancelled) return;
       if (res.ok) setProject(res.data);
@@ -418,8 +421,6 @@ export function PlanningPage() {
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
-    setTasksLoading(true);
-    setTasksError(null);
     void listTasks(projectId).then((res) => {
       if (cancelled) return;
       if (res.ok) setTasks(res.data);
@@ -441,20 +442,17 @@ export function PlanningPage() {
   }, []);
 
   /* Load milestones */
-  const loadMilestones = useCallback(() => {
+  useEffect(() => {
     if (!projectId) return;
-    setMilestonesLoading(true);
-    setMilestonesError(null);
+    let cancelled = false;
     void listMilestones(projectId).then((res) => {
+      if (cancelled) return;
       if (res.ok) setMilestones(res.data);
       else setMilestonesError(res.error ?? "Failed to load milestones");
       setMilestonesLoading(false);
     });
+    return () => { cancelled = true; };
   }, [projectId]);
-
-  useEffect(() => {
-    loadMilestones();
-  }, [loadMilestones]);
 
   /* Load subtasks when a task is expanded */
   const loadSubtasks = useCallback(
@@ -1371,16 +1369,13 @@ function CreateTaskModal({
       const el = domainComboRef.current;
       if (el && !el.contains(e.target as Node)) {
         setDomainOpen(false);
+        setDomainQuery("");
       }
     }
     document.addEventListener("mousedown", onDown);
     return () => document.removeEventListener("mousedown", onDown);
   }, [domainOpen]);
 
-  // Reset query khi mở/đóng
-  useEffect(() => {
-    if (!domainOpen) setDomainQuery("");
-  }, [domainOpen]);
   function toUtcIso(local: string): string | null {
     if (!local) return null;
     const d = new Date(local);
@@ -1405,9 +1400,6 @@ function CreateTaskModal({
       fixedStart: taskType === "Fixed" ? toUtcIso(fixedStart) : null,
       fixedEnd: taskType === "Fixed" ? toUtcIso(fixedEnd) : null,
     };
-    // DEBUG: in payload thực tế gửi lên BE
-    // eslint-disable-next-line no-console
-    console.log("[CreateTask] payload =", JSON.stringify(payload, null, 2));
     onSubmit(payload);
   }
 
@@ -1507,9 +1499,10 @@ function CreateTaskModal({
                 type="button"
                 id="task-domain"
                 className="plan-input plan-domain-trigger"
-                onClick={() =>
-                  domains.length > 0 && setDomainOpen((v) => !v)
-                }
+                onClick={() => {
+                  setDomainOpen(!domainOpen);
+                  setDomainQuery("");
+                }}
                 disabled={domains.length === 0}
               >
                 <span
@@ -1555,7 +1548,10 @@ function CreateTaskModal({
                       value={domainQuery}
                       onChange={(e) => setDomainQuery(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Escape") setDomainOpen(false);
+                        if (e.key === "Escape") {
+                          setDomainOpen(false);
+                          setDomainQuery("");
+                        }
                       }}
                     />
                   </div>

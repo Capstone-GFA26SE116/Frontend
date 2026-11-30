@@ -11,7 +11,8 @@ import {
   type SubtaskDto,
 } from "../../lib/api-client";
 import { useFocusSession } from "../../hooks/useFocusSession";
-import { CenterToasts, useCenterToast } from "../Toast";
+import { CenterToasts } from "../Toast";
+import { useCenterToast } from "../useCenterToast";
 import {
   CheckInDialog,
   ConfirmTimeoutDialog,

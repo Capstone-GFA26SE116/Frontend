@@ -402,7 +402,7 @@ async function apiFetch<T>(
    *   - không có token (khách chưa đăng nhập) → endpoint cần auth → KHÔNG
    *     redirect (đá khách khỏi trang public như /pricing).
    */
-  const hadToken = !!token;
+  const canRefresh = token && !path.toLowerCase().startsWith("/api/auth/");
 
   const headers: Record<string, string> = {
     // ⚠️ KHÔNG tự đặt `Content-Type` khi body là FormData — trình duyệt phải
@@ -421,8 +421,10 @@ async function apiFetch<T>(
     const res = await fetch(url, { ...options, headers });
 
     // Nếu 401 → thử refresh
-    if (res.status === 401) {
-      const refreshed = await tryRefresh();
+    if (res.status === 401 && canRefresh) {
+      options.signal?.throwIfAborted();
+      const refreshed = await tryRefresh(token);
+      options.signal?.throwIfAborted();
       if (refreshed.ok) {
         // Gọi lại request với token mới
         const newToken = getAccessToken();
@@ -456,22 +458,12 @@ async function apiFetch<T>(
           return { ok: true, data: data as T };
         }
       }
-      // Refresh thất bại hoặc không có refresh token → logout
-      clearTokens();
-      /*
-       * ⚠️ Đang ở route DEMO + token rác → KHÔNG đá guest ra khỏi demo.
-       * Demo là trang công khai, mất token không phải lý do để redirect.
-       *
-       * ⚠️ QUAN TRỌNG: nếu user CHƯA TỪNG đăng nhập (không có token nào)
-       * thì 401 chỉ nghĩa là "endpoint này cần auth" — KHÔNG phải "phiên hết
-       * hạn". Redirect /login lúc đó sẽ đá khách khỏi trang public (vd
-       * /pricing gọi GET /api/subscription-plans) → họ bị "văng ra" ngoài.
-       * Chỉ redirect khi thực sự có session mà session đó không còn hợp lệ.
-       */
-      if (!isDemoMode() && hadToken) {
-        window.location.href = "/login";
+      if (!refreshed.ok && refreshed.rejected && getAccessToken() === token) {
+        clearTokens();
+        if (!isDemoMode() && window.location.pathname !== "/login") window.location.href = "/login";
+        return { ok: false, error: "session_expired", status: 401 };
       }
-      return { ok: false, error: "session_expired", status: 401 };
+      return { ok: false, error: "Không thể làm mới phiên. Vui lòng thử lại.", status: 401 };
     }
 
     if (!res.ok) {
@@ -525,34 +517,57 @@ async function apiFetch<T>(
 
 /* ---------- token refresh ---------- */
 
-async function tryRefresh(): Promise<{ ok: boolean }> {
+type RefreshResult = { ok: true } | { ok: false; rejected: boolean };
+
+let refreshInFlight: { token: string; promise: Promise<RefreshResult> } | null = null;
+
+function tryRefresh(requestToken: string): Promise<RefreshResult> {
+  const accessToken = getAccessToken();
+  if (!accessToken) return Promise.resolve({ ok: false, rejected: false });
+  if (accessToken !== requestToken) return Promise.resolve({ ok: true });
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return { ok: false };
+  if (!refreshToken) return Promise.resolve({ ok: false, rejected: true });
+  if (refreshInFlight?.token === refreshToken) return refreshInFlight.promise;
 
-  const refresh = await fetch(`${BASE_URL}/api/Auth/refresh`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  });
+  const refreshRequest = new AbortController();
+  const timeout = setTimeout(() => refreshRequest.abort(), 10_000);
 
-  if (!refresh.ok) return { ok: false };
-
-  try {
+  // The backend revokes sessions when a rotated refresh token is reused.
+  const refreshSession = async (): Promise<RefreshResult> => {
+    const current = getAccessToken();
+    if (!current) return { ok: false, rejected: false };
+    if (current !== requestToken) return { ok: true };
+    if (getRefreshToken() !== refreshToken) return { ok: false, rejected: false };
+    const refresh = await fetch(`${BASE_URL}/api/Auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+      signal: refreshRequest.signal,
+    });
+    if (!refresh.ok) return { ok: false, rejected: refresh.status === 401 };
     const data = await refresh.json();
+    refreshRequest.signal.throwIfAborted();
+    if (getRefreshToken() !== refreshToken) {
+      return getAccessToken() ? { ok: true } : { ok: false, rejected: false };
+    }
     if (data.accessToken && data.refreshToken) {
-      saveTokens(
-        data.accessToken,
-        data.refreshToken,
-        data.expiresAtUtc,
-        data.refreshTokenExpiresAtUtc,
-      );
+      saveTokens(data.accessToken, data.refreshToken, data.expiresAtUtc, data.refreshTokenExpiresAtUtc);
       return { ok: true };
     }
-  } catch {
-    // ignore
-  }
+    return { ok: false, rejected: false };
+  };
 
-  return { ok: false };
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  const promise = (locks
+    ? locks.request("metanoia:auth-refresh", { signal: refreshRequest.signal }, refreshSession)
+    : refreshSession())
+    .catch((): RefreshResult => ({ ok: false, rejected: false }))
+    .finally(() => {
+      clearTimeout(timeout);
+      if (refreshInFlight?.promise === promise) refreshInFlight = null;
+    });
+  refreshInFlight = { token: refreshToken, promise };
+  return promise;
 }
 
 /* ---------- public API helpers ---------- */
@@ -673,8 +688,8 @@ export interface MeResponse {
   reminderLeadMinutes?: number;
 }
 
-export async function getMe(): Promise<ApiResult<MeResponse>> {
-  const res = await get<MeResponse>("/api/me");
+export async function getMe(signal?: AbortSignal): Promise<ApiResult<MeResponse>> {
+  const res = await apiFetch<MeResponse>("/api/me", { method: "GET", signal });
   /* MOCK: nếu đã từng gọi PUT /api/me/profile trong phiên này, áp overlay
      để lần load sau vẫn thấy tên mới (BE thật sẽ tự lưu — overlay này
      chỉ để test FE trước khi BE ready). */
@@ -1955,6 +1970,12 @@ export interface ProposeScheduleResponse {
   warnings: ScheduleWarningDto[];
 }
 
+export function approveScheduleProposal(proposalId: string) {
+  return post<{ slots: ScheduleSlotDto[] }>(
+    `/api/schedule/proposals/${encodeURIComponent(proposalId)}/approve`,
+  );
+}
+
 /**
  * POST {AI_BASE_URL}/schedule/propose
  * Nhờ AI tính khung giờ cho các task Flexible.
@@ -2159,12 +2180,11 @@ export async function listCalendar(params: {
  * GET /api/schedule/proposals/pending
  *
  * BE lưu "đề xuất lịch" của AI ở bảng riêng và trả về đề xuất đang chờ
- * user duyệt (nếu có). Dùng cho:
+ * user duyệt (nếu có). Dùng cho chat dự án và các màn sau:
  *   - Metric card "Pending schedule" ở trang Today (/dashboard).
  *   - Nút "Review" → mở màn hình duyệt lịch (/schedule).
  *
- * ⚠️ Khi KHÔNG có đề xuất nào, BE trả `404` — đây là trạng thái bình
- * thường, KHÔNG phải lỗi → hàm này trả `ok: true` với `data: null`.
+ * Khi không có đề xuất, BE có thể trả 204 hoặc 404.
  * ================================================================ */
 
 /** 1 slot trong đề xuất lịch (BE đã tính sẵn các đại lượng). */
@@ -2201,7 +2221,7 @@ export interface PendingProposalDto {
  * GET /api/schedule/proposals/pending
  *
  * Trả đề xuất lịch đang chờ duyệt, hoặc `null` nếu không có.
- * `404` (không có đề xuất) được quy về `ok: true` + `data: null` để
+ * Khi không có đề xuất (204 hoặc 404), trả `ok: true` + `data: null` để
  * caller không phải xử lý lỗi cho một trạng thái hoàn toàn bình thường.
  */
 export async function getPendingScheduleProposal(): Promise<
@@ -2565,7 +2585,10 @@ async function aiFetchRaw<T>(
           if (snippet) msg = `Lỗi máy chủ (HTTP ${res.status}): ${snippet}`;
         }
       }
-      return { ok: false, error: msg, status: res.status, errorCode: code ?? undefined };
+      const details = parsed && typeof parsed === "object" && "detail" in parsed
+        ? parsed.detail
+        : undefined;
+      return { ok: false, error: msg, status: res.status, errorCode: code ?? undefined, details };
     }
 
     // ok → parse JSON từ text đã đọc
@@ -2602,31 +2625,18 @@ export async function aiFetch<T>(
   path: string,
   options: RequestInit = {},
 ): Promise<ApiResult<T>> {
+  const token = getAccessToken();
   const first = await aiFetchRaw<T>(path, options);
-  if (first.ok || first.status !== 401) return first;
+  if (first.ok || first.status !== 401 || !token) return first;
 
-  const refreshed = await tryRefresh();
+  const refreshed = await tryRefresh(token);
   if (!refreshed.ok) return first;
 
   const retry = await aiFetchRaw<T>(path, options);
   if (retry.ok || retry.status !== 401) return retry;
 
-  /*
-   * `hadToken` = trước khi xoá token, user có phiên hay không.
-   * Nếu KHÔNG có token (chưa từng đăng nhập) → 401 chỉ là "endpoint cần
-   * auth" → KHÔNG redirect /login (đá khách khỏi trang public).
-   */
-  const hadToken = getAccessToken() !== null;
-
-  // Refresh xong vẫn 401 → token không hợp lệ → đăng xuất như BE.
-  clearTokens();
-  /*
-   * Đang ở route demo → không đá guest ra (demo là trang công khai).
-   */
-  if (!isDemoMode() && hadToken) {
-    window.location.href = "/login";
-  }
-  return { ok: false, error: "session_expired", status: 401 };
+  // An AI deployment can reject a token that is still valid for the backend.
+  return { ok: false, error: "Dịch vụ AI chưa xác thực được phiên. Vui lòng thử lại.", status: 401 };
 }
 
 /* ---------- types (xem openapi.json của AI service) ---------- */
@@ -2908,9 +2918,11 @@ export interface ProjectDraftDto {
 
 export interface ProjectChatMessageDto {
   id: string;
+  applied?: boolean;
   role: ChatRole;
   kind: ProjectReplyKind | null;
   content: string;
+  attachments?: { id: string; name: string }[];
   created_at: string;
   draft: ProjectDraftDto | null;
   /** Ghi chú đi kèm cho tin loại `discuss`. */
@@ -3054,7 +3066,7 @@ export async function sendProjectChatMessage(
 
   // `mode: "plan"` là nút "Lên kế hoạch" → message gửi lại để trống.
   if (mode === "discuss") {
-    if (!trimmed) return { ok: false, error: "message is empty" };
+    if (!trimmed && !documentIds?.length) return { ok: false, error: "message is empty" };
     if (trimmed.length > 8000) {
       return {
         ok: false,
@@ -3083,8 +3095,8 @@ export async function sendProjectChatMessage(
  * Dùng `multipart/form-data`:
  *   - `message`   : nội dung tin (có thể rỗng nếu chỉ đính kèm file)
  *   - `mode`      : "discuss" | "plan"
- *   - `files[]`   : file thực (pdf, docx, txt, md, xlsx, csv)
- *   - `document_ids[]`: id tài liệu đã có sẵn trong dự án
+ *   - `files`   : file thực (pdf, docx, txt, md, xlsx, csv)
+ *   - `document_ids`: id tài liệu đã có sẵn trong dự án
  */
 export async function sendProjectChatMessageWithFiles(
   conversationId: string,
@@ -3100,15 +3112,15 @@ export async function sendProjectChatMessageWithFiles(
       error: "Cần ít nhất 1 file để gửi. Dùng ô chat để gửi tin không kèm file.",
     };
   }
-  if (files.length > 3) {
+  if (files.length + (documentIds?.length ?? 0) > 3) {
     return { ok: false, error: "Tối đa 3 file cho mỗi tin nhắn." };
   }
 
   const form = new FormData();
   form.append("message", message.trim());
   form.append("mode", mode);
-  for (const f of files) form.append("files[]", f);
-  for (const id of documentIds ?? []) form.append("document_ids[]", id);
+  for (const f of files) form.append("files", f);
+  for (const id of documentIds ?? []) form.append("document_ids", id);
 
   return aiFetch<ProjectChatTurnDto>(
     `/chat/conversations/${encodeURIComponent(conversationId)}/messages/files`,
@@ -3164,6 +3176,7 @@ export type ProjectChatMode = "discuss" | "plan";
  * Mỗi mảng là danh sách câu/ý dạng text do AI sinh ra.
  */
 export interface ProjectChatNotesDto {
+  ready_to_plan?: boolean;
   /** Đã rõ — những gì AI đã nắm được. */
   clear?: string[] | null;
   /** Còn thiếu — thông tin AI cần user bổ sung. */
@@ -3325,6 +3338,8 @@ export interface ImportProjectsRequest {
   language: ImportLanguage;
   projects: Array<{
     name: string;
+    brief: string;
+    source?: string | null;
     description?: string | null;
     deadline?: string | null;
   }>;
@@ -3363,10 +3378,12 @@ export async function importProjects(
   if (body.projects.length === 0) {
     return { ok: false, error: "Cần ít nhất 1 dự án để tạo." };
   }
-  return aiFetch<ImportedProjectDto[]>("/projects/import", {
+  const result = await aiFetch<{ projects: ImportedProjectDto[] } | ImportedProjectDto[]>("/projects/import", {
     method: "POST",
     body: JSON.stringify(body),
   });
+  if (!result.ok) return result;
+  return { ok: true, data: Array.isArray(result.data) ? result.data : result.data.projects };
 }
 
 /* ---------- Lịch sử chat ---------- */

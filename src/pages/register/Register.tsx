@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../../auth/AuthContext";
+import { useAuth } from "../../auth/useAuth";
 import type { AuthError } from "../../auth/types";
 import { getPostLoginPath } from "../../auth/post-login-redirect";
 import { useGoogleIdentity } from "../../auth/useGoogleIdentity";

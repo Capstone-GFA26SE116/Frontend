@@ -39,7 +39,10 @@ export function useStaggeredMount(
   trigger?: unknown,
 ) {
   const [mounted, setMounted] = useState(false);
-  const [bumpKey, setBumpKey] = useState(0);
+  const [animation, setAnimation] = useState({ trigger, key: 1 });
+  if (!Object.is(animation.trigger, trigger)) {
+    setAnimation({ trigger, key: animation.key + 1 });
+  }
 
   useEffect(() => {
     // Khi user bật reduced-motion, skip delay để nội dung hiện ngay.
@@ -53,15 +56,9 @@ export function useStaggeredMount(
     return () => window.clearTimeout(t);
   }, [initial]);
 
-  // Khi trigger đổi -> bump key -> các element dùng bumpKey làm React key
-  // sẽ remount -> chạy lại animation ngay từ đầu.
-  useEffect(() => {
-    setBumpKey((k) => k + 1);
-  }, [trigger]);
-
   function getDelay(index: number): { animationDelay: string } {
     return { animationDelay: `${index * step}ms` };
   }
 
-  return { mounted, bumpKey, getDelay };
+  return { mounted, bumpKey: animation.key, getDelay };
 }

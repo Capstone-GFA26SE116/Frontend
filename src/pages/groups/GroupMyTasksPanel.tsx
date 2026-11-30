@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createGroupComment,
+  createGroupScheduleSlot,
   getCurrentGroupFocus,
   getGroupTaskTime,
   listGroupComments,
@@ -27,6 +28,13 @@ import {
 } from "./group-logic";
 import { GroupErrorDialog } from "./GroupErrorDialog";
 import { GroupStopReasonDialog } from "./GroupStopReasonDialog";
+import { GroupSlotSuggestionsModal } from "./GroupSlotSuggestionsModal";
+import {
+  getGroupSlotSuggestions,
+  type GroupSlotSuggestionDto,
+  type GroupSlotSuggestionsDto,
+} from "../../lib/group-ai-api";
+import { toGroupAiErrorView, type GroupAiErrorView } from "./group-ai-errors";
 import {
   type GroupErrorDetails,
   type GroupErrorView,
@@ -75,6 +83,32 @@ function fmtElapsedSeconds(seconds: number): string {
   const sec = s % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(h)}:${pad(m)}:${pad(sec)}`;
+}
+
+/**
+ * Việc này có được phép bấm "Suggest times" (AI) không?
+ *
+ * Panel này chỉ liệt kê việc **được giao cho tôi** → chỉ cần chặn 2
+ * trường hợp AI từ chối: việc đã xong/bị bỏ qua, và việc đã có giờ cố định
+ * (spec mục 3 → BE/AI trả `409`).
+ */
+function canSuggestTimesForMe(
+  task: GroupTaskDto,
+  subs: GroupSubTaskDto[],
+): boolean {
+  if (!isOpenGroupTask(task.status)) return false;
+  if (task.fixedStart && task.fixedEnd) return false;
+  /*
+   * Việc có việc con → phần việc của tôi là 1 việc con giao cho tôi.
+   * Nếu việc con chưa giao riêng → tính theo người được giao việc cha.
+   */
+  if (subs.length > 0) {
+    return subs.some(
+      (s) =>
+        s.assigneeId === task.assigneeId && isOpenGroupTask(s.status ?? ""),
+    );
+  }
+  return true;
 }
 
 export function GroupMyTasksPanel({
@@ -154,6 +188,26 @@ export function GroupMyTasksPanel({
   const [detailDraft, setDetailDraft] = useState("");
   /** Đang tải dữ liệu modal. */
   const [detailLoading, setDetailLoading] = useState(false);
+
+  /* ---------- AI: gợi ý giờ làm việc (FR-25 — spec mục 3) ---------- */
+  /** Việc đang mở hộp thoại gợi ý giờ. */
+  const [timesForTask, setTimesForTask] = useState<GroupTaskDto | null>(null);
+  /** Dữ liệu AI trả về. */
+  const [timeSuggestions, setTimeSuggestions] =
+    useState<GroupSlotSuggestionsDto | null>(null);
+  /** Đang gọi AI (hiện spinner trong hộp thoại). */
+  const [timeSuggestLoading, setTimeSuggestLoading] = useState(false);
+  /** Đang tạo slot ở Backend. */
+  const [timeSuggestSaving, setTimeSuggestSaving] = useState(false);
+  /** Đã tạo được bao nhiêu slot. */
+  const [timeAddedCount, setTimeAddedCount] = useState(0);
+  /** Đã bỏ qua bao nhiêu khung vì chồng lịch (409 SLOT_OVERLAP). */
+  const [timeSkippedCount, setTimeSkippedCount] = useState(0);
+  /** Lỗi AI (tiếng Anh) — hiện trong hộp thoại lỗi. */
+  const [aiErrorDialog, setAiErrorDialog] = useState<{
+    view: GroupAiErrorView;
+    raw: string;
+  } | null>(null);
 
   /** Việc hiển thị theo bộ lọc "đóng" của người dùng. */
   const visibleTasks = useMemo(
@@ -318,6 +372,90 @@ export function GroupMyTasksPanel({
     await loadDetails([stoppedTaskId]);
 
     await refreshCurrent();
+  }
+
+  /* ---------- AI: gợi ý giờ làm việc (FR-25 — spec mục 3) ---------- */
+  /**
+   * Mở hộp thoại gợi ý giờ cho 1 việc nhóm được giao.
+   *
+   * AI **không** tốn lượt → gọi lại thoải mái.
+   */
+  async function handleOpenTimeSuggestions(task: GroupTaskDto) {
+    setTimesForTask(task);
+    setTimeSuggestions(null);
+    setTimeAddedCount(0);
+    setTimeSkippedCount(0);
+    setTimeSuggestLoading(true);
+
+    const res = await getGroupSlotSuggestions(task.id, { language: "en" });
+    setTimeSuggestLoading(false);
+
+    if (!res.ok) {
+      setAiErrorDialog({ view: toGroupAiErrorView(res), raw: res.error });
+      return;
+    }
+    setTimeSuggestions(res.data);
+  }
+
+  /** Gọi lại AI (không tốn lượt AI). */
+  async function handleRetryTimeSuggestions() {
+    if (!timesForTask) return;
+    setTimeSuggestLoading(true);
+    const res = await getGroupSlotSuggestions(timesForTask.id, {
+      language: "en",
+    });
+    setTimeSuggestLoading(false);
+    if (!res.ok) {
+      setAiErrorDialog({ view: toGroupAiErrorView(res), raw: res.error });
+      return;
+    }
+    setTimeSuggestions(res.data);
+  }
+
+  /**
+   * Lưu các khung giờ đã chọn vào lịch (Backend) — gọi TUẦN TỰ.
+   *
+   * `409 SLOT_OVERLAP` = lịch đã đổi kể từ lúc gợi ý → bỏ qua khung đó
+   * và xử lý tiếp các khung còn lại.
+   */
+  async function handleAddTimeSuggestions(slots: GroupSlotSuggestionDto[]) {
+    if (!timesForTask || slots.length === 0) return;
+    setTimeSuggestSaving(true);
+    setTimeAddedCount(0);
+    setTimeSkippedCount(0);
+
+    let added = 0;
+    let skipped = 0;
+
+    for (const s of slots) {
+      const res = await createGroupScheduleSlot(timesForTask.id, {
+        groupSubTaskId: s.subtask_id || null,
+        startTime: s.start,
+        endTime: s.end,
+        explanation: s.reason?.slice(0, 500) || null,
+        status: "Approved",
+      });
+      if (res.ok) {
+        added += 1;
+        continue;
+      }
+      if (res.status === 409) {
+        skipped += 1;
+        continue;
+      }
+      setTimeSuggestSaving(false);
+      setTimeAddedCount(added);
+      setTimeSkippedCount(skipped);
+      showApiError(res, "add this time slot");
+      return;
+    }
+
+    setTimeSuggestSaving(false);
+    setTimeAddedCount(added);
+    setTimeSkippedCount(skipped);
+
+    /* Nạp lại slot của việc để UI khớp server. */
+    await loadDetails([timesForTask.id]);
   }
 
   /* ---------- Mở hộp thoại chọn slot / việc con ---------- */
@@ -553,26 +691,48 @@ export function GroupMyTasksPanel({
                         </button>
                       </>
                     ) : isOpen ? (
-                      <button
-                        type="button"
-                        className="mgt-btn mgt-btn--primary mgt-btn--sm"
-                        onClick={() =>
-                          slots.length > 0 || subs.length > 0
-                            ? openPicker(task)
-                            : void handleStart(task)
-                        }
-                        disabled={starting || !!current}
-                        title={
-                          slots.length > 0
-                            ? "Start a focus session and pick a time slot"
-                            : "Start a focus session"
-                        }
-                      >
-                        <span className="material-symbols-outlined mgt-btn-icon">
-                          play_arrow
-                        </span>
-                        <span>Start</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="mgt-btn mgt-btn--primary mgt-btn--sm"
+                          onClick={() =>
+                            slots.length > 0 || subs.length > 0
+                              ? openPicker(task)
+                              : void handleStart(task)
+                          }
+                          disabled={starting || !!current}
+                          title={
+                            slots.length > 0
+                              ? "Start a focus session and pick a time slot"
+                              : "Start a focus session"
+                          }
+                        >
+                          <span className="material-symbols-outlined mgt-btn-icon">
+                            play_arrow
+                          </span>
+                          <span>Start</span>
+                        </button>
+
+                        {/*
+                          Nút "Suggest times" (AI, FR-25 — spec mục 3).
+                          AI chỉ đọc lịch → không tốn lượt AI. Chỉ hiện với
+                          người được giao (người khác gọi API sẽ bị 403).
+                        */}
+                        {canSuggestTimesForMe(task, subs) && (
+                          <button
+                            type="button"
+                            className="mgt-btn mgt-btn--ghost mgt-btn--sm"
+                            onClick={() => void handleOpenTimeSuggestions(task)}
+                            disabled={timeSuggestLoading}
+                            title="Let AI find free time in your calendar for this task"
+                          >
+                            <span className="material-symbols-outlined mgt-btn-icon">
+                              event_available
+                            </span>
+                            <span>Suggest times</span>
+                          </button>
+                        )}
+                      </>
                     ) : (
                       <span className="mgt-task-meta-item">Closed</span>
                     )}
@@ -1010,11 +1170,38 @@ export function GroupMyTasksPanel({
         />
       )}
 
+      {/* ---------- Hộp thoại gợi ý giờ (AI, FR-25) ---------- */}
+      {timesForTask && (
+        <GroupSlotSuggestionsModal
+          taskTitle={timesForTask.title}
+          data={timeSuggestions}
+          loading={timeSuggestLoading}
+          saving={timeSuggestSaving}
+          addedCount={timeAddedCount}
+          skippedCount={timeSkippedCount}
+          onClose={() => {
+            setTimesForTask(null);
+            setTimeSuggestions(null);
+            setTimeAddedCount(0);
+            setTimeSkippedCount(0);
+          }}
+          onAddToCalendar={(slots) => void handleAddTimeSuggestions(slots)}
+          onRetry={() => void handleRetryTimeSuggestions()}
+        />
+      )}
+
       <GroupErrorDialog
         error={errorDialog?.view ?? null}
         details={errorDialog?.details ?? null}
         rawMessage={errorDialog?.raw || undefined}
         onClose={() => setErrorDialog(null)}
+      />
+
+      {/* ---------- Hộp thoại lỗi AI (tiếng Anh) ---------- */}
+      <GroupErrorDialog
+        error={aiErrorDialog?.view ?? null}
+        rawMessage={aiErrorDialog?.raw || undefined}
+        onClose={() => setAiErrorDialog(null)}
       />
     </>
   );

@@ -2134,9 +2134,14 @@ export function GroupDetailPage() {
                            * Nút "Gợi ý người làm" bằng AI (spec GROUP_AI_FE.md mục 1).
                            * Chỉ Leader, chỉ việc chưa xong (ToDo / InProgress) —
                            * AI service trả 409 nếu việc đã Done/Skipped.
+                           *
+                           * ⚠️ Việc ĐÃ có người được giao → ẩn nút này, chỉ hiện
+                           * "Suggest times" (nút dưới) — tránh gợi ý lại người
+                           * nhận cho việc đã giao rồi.
                            */}
                           {leader &&
                             !archived &&
+                            !t.assigneeId &&
                             (t.status === "ToDo" || t.status === "InProgress") && (
                               <button
                                 type="button"

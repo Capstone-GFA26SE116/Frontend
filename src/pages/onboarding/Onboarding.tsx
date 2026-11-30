@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "../../auth/AuthContext";
+import { useAuth } from "../../auth/useAuth";
 import { MetanoiaLogo } from "../../components/MetanoiaLogo";
 import {
   COMMON_TIME_ZONES,

@@ -7,16 +7,18 @@
   type FormEvent,
 } from "react";
 import { Link, useParams } from "react-router-dom";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
-import { useAuth } from "../../auth/AuthContext";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
+import { useAuth } from "../../auth/useAuth";
 import { useNotificationsContext } from "../../components/focus/notifications-context-state";
 import { signalAffectsSchedule } from "../../hooks/useNotifications";
 import type { ApiErr } from "../../lib/api-client";
-import { listDomains } from "../../lib/api-client";
+import { isSlotOverlapError, listDomains } from "../../lib/api-client";
 import { GroupErrorDialog } from "./GroupErrorDialog";
 import { GroupInviteModal } from "./GroupInviteModal";
 import { GroupScheduleSlots } from "./GroupScheduleSlots";
 import { GroupScheduleBoard } from "./GroupScheduleBoard";
+import { GroupMyTasksPanel } from "./GroupMyTasksPanel";
 import {
   GroupAssigneeSuggestionsModal,
   type GroupAiMember,
@@ -142,6 +144,7 @@ import "./group-detail.css";
  */
 type TabKey =
   | "tasks"
+  | "myTasks"
   | "schedule"
   | "milestones"
   | "members"
@@ -487,6 +490,46 @@ export function GroupDetailPage() {
     });
   }, [tasks, statusFilter, assigneeFilter]);
 
+  /**
+   * Số việc **của tôi** trong nhóm — badge cho tab "My tasks".
+   *
+   * ⚠️ Suy ra từ `tasks` đã nạp sẵn (`GET /api/groups/{id}/tasks`) + thành
+   * viên có `assigneeId` trùng user → KHÔNG gọi thêm API (tránh thêm 1
+   * request không cần thiết, và tránh phụ thuộc endpoint `my-group-tasks`).
+   */
+  const myTaskCount = useMemo(() => {
+    const myId = user?.id ?? null;
+    if (!myId) return 0;
+    return tasks.filter((t) => t.assigneeId === myId).length;
+  }, [tasks, user?.id]);
+
+  /** Việc **của tôi** — danh sách đầy đủ cho tab "My tasks". */
+  const myTasks = useMemo(() => {
+    const myId = user?.id ?? null;
+    if (!myId) return [];
+    return tasks.filter((t) => t.assigneeId === myId);
+  }, [tasks, user?.id]);
+
+  /**
+   * Patch status của 1 việc ngay trong state `tasks`.
+   *
+   * Gọi khi tab "My tasks" dừng phiên → BE đổi status việc → cả tab
+   * "Tasks" và "My tasks" cập nhật tức thì, không cần reload trang.
+   */
+  const handleTaskStatusPatched = useCallback(
+    (taskId: string, status: string) => {
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, status } : t)),
+      );
+      // Việc con cũng có thể vừa đổi status → nạp lại cho khớp.
+      void listGroupSubTasks(taskId).then((sRes) => {
+        if (!sRes.ok) return;
+        setSubTasks((prev) => ({ ...prev, [taskId]: sRes.data ?? [] }));
+      });
+    },
+    [],
+  );
+
   /* ---------- Tên thành viên: id → fullName ---------- */
   /** Dùng cho lịch nhóm (hiện "ai đang làm việc nào"). */
   const memberNames = useMemo(() => {
@@ -673,7 +716,7 @@ export function GroupDetailPage() {
 
       const res = await getGroupAssigneeSuggestions(task.id, {
         domain_id: suggestDomainId || null,
-        language: "en",
+        language: "vi",
       });
       setSuggestLoading(false);
 
@@ -694,7 +737,7 @@ export function GroupDetailPage() {
     setSuggestLoading(true);
     const res = await getGroupAssigneeSuggestions(suggestForTask.id, {
       domain_id: suggestDomainId || null,
-      language: "en",
+      language: "vi",
     });
     setSuggestLoading(false);
     if (!res.ok) {
@@ -721,7 +764,7 @@ export function GroupDetailPage() {
       setSuggestLoading(true);
       const res = await getGroupAssigneeSuggestions(suggestForTask.id, {
         domain_id: domainId || null,
-        language: "en",
+        language: "vi",
       });
       setSuggestLoading(false);
       if (!res.ok) {
@@ -822,7 +865,7 @@ export function GroupDetailPage() {
       setTimeSkippedCount(0);
       setTimeSuggestLoading(true);
 
-      const res = await getGroupSlotSuggestions(task.id, { language: "en" });
+      const res = await getGroupSlotSuggestions(task.id, { language: "vi" });
       setTimeSuggestLoading(false);
 
       if (!res.ok) {
@@ -841,7 +884,7 @@ export function GroupDetailPage() {
     if (!timesForTask) return;
     setTimeSuggestLoading(true);
     const res = await getGroupSlotSuggestions(timesForTask.id, {
-      language: "en",
+      language: "vi",
     });
     setTimeSuggestLoading(false);
     if (!res.ok) {
@@ -896,7 +939,7 @@ export function GroupDetailPage() {
           continue;
         }
         /* 409 SLOT_OVERLAP → bỏ qua khung này, xử lý khung còn lại. */
-        if (res.status === 409) {
+        if (isSlotOverlapError(res)) {
           skipped += 1;
           continue;
         }
@@ -1622,13 +1665,13 @@ export function GroupDetailPage() {
             {leader && !archived && (
               <Link
                 to={`/groups/${groupId}/ai`}
-                className="gdt-btn gdt-btn--ghost"
-                title="Open the group AI planner"
+                className="gdt-btn gdt-btn--primary"
+                title="Bàn brief và lập kế hoạch cho nhóm"
               >
                 <span className="material-symbols-outlined gdt-btn-icon">
                   auto_awesome
                 </span>
-                <span>Chat AI</span>
+                <span>Lập kế hoạch với AI</span>
               </Link>
             )}
             {leader && !archived && (
@@ -1782,6 +1825,12 @@ export function GroupDetailPage() {
             [
               { key: "tasks", label: "Tasks", icon: "checklist", count: tasks.length },
               {
+                key: "myTasks",
+                label: "My tasks",
+                icon: "assignment",
+                count: myTaskCount,
+              },
+              {
                 key: "schedule",
                 label: "Schedule",
                 icon: "calendar_month",
@@ -1832,6 +1881,28 @@ export function GroupDetailPage() {
             </button>
           ))}
         </nav>
+
+        {/* ================= TAB: MY TASKS ================= */}
+        {/*
+          Việc **của tôi** trong nhóm này — có nút "Start" (bấm giờ),
+          chọn slot, báo cáo thời gian. Giống trang `/my-group-tasks` nhưng
+          lọc theo nhóm đang xem.
+        */}
+        {tab === "myTasks" && (
+          <section className="gdt-panel">
+            <div className="gdt-section-head">
+              <div className="gdt-section-head-text">
+                <span className="gdt-section-eyebrow">Assigned to me</span>
+                <h2 className="gdt-section-title">My tasks</h2>
+              </div>
+            </div>
+            <GroupMyTasksPanel
+              groupId={groupId}
+              tasks={myTasks}
+              onTaskStatusChange={handleTaskStatusPatched}
+            />
+          </section>
+        )}
 
         {/* ================= TAB: TASKS ================= */}
         {tab === "tasks" && (
@@ -2063,16 +2134,21 @@ export function GroupDetailPage() {
                            * Nút "Gợi ý người làm" bằng AI (spec GROUP_AI_FE.md mục 1).
                            * Chỉ Leader, chỉ việc chưa xong (ToDo / InProgress) —
                            * AI service trả 409 nếu việc đã Done/Skipped.
+                           *
+                           * ⚠️ Việc ĐÃ có người được giao → ẩn nút này, chỉ hiện
+                           * "Suggest times" (nút dưới) — tránh gợi ý lại người
+                           * nhận cho việc đã giao rồi.
                            */}
                           {leader &&
                             !archived &&
+                            !t.assigneeId &&
                             (t.status === "ToDo" || t.status === "InProgress") && (
                               <button
                                 type="button"
                                 className="gai-suggest-btn"
                                 onClick={() => void handleOpenSuggestions(t)}
                                 disabled={busy}
-                                title="Ask AI who should take this on"
+                                title="Xem ai phù hợp với công việc này"
                               >
                                 <span
                                   className="material-symbols-outlined"
@@ -2080,7 +2156,7 @@ export function GroupDetailPage() {
                                 >
                                   auto_awesome
                                 </span>
-                                Suggest assignee
+                                Gợi ý người làm
                               </button>
                             )}
 
@@ -2098,7 +2174,7 @@ export function GroupDetailPage() {
                                 className="gai-timeslot-btn"
                                 onClick={() => void handleOpenTimeSuggestions(t)}
                                 disabled={busy}
-                                title="Ask AI to find free time for this task"
+                                title="Tìm giờ trống cho phần việc của bạn"
                               >
                                 <span
                                   className="material-symbols-outlined"
@@ -2106,7 +2182,7 @@ export function GroupDetailPage() {
                                 >
                                   event_available
                                 </span>
-                                Suggest times
+                                Tìm giờ cho việc của tôi
                               </button>
                             )}
 

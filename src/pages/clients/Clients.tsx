@@ -9,7 +9,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   createClient,
   deleteClient,
@@ -112,7 +113,7 @@ export function ClientsPage() {
     null,
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [preferredClientId, setSelectedId] = useState<string | null>(null);
 
   /* --- Modal tạo / sửa --- */
   const [formOpen, setFormOpen] = useState(false);
@@ -138,23 +139,10 @@ export function ClientsPage() {
     userPickedRef.current = true;
   }
 
-  useEffect(() => {
-    if (!userPickedRef.current) return;
-    if (typeof window === "undefined") return;
-    if (window.matchMedia("(min-width: 1024px)").matches) return;
-    detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    userPickedRef.current = false;
-  }, [selectedId]);
-
   /* -------------------- Load -------------------- */
-  async function load() {
-    setLoading(true);
-    setLoadError(null);
-    setServerMatchIds(null);
-    const [clientsRes, projectsRes] = await Promise.all([
-      listClients(),
-      listProjects(),
-    ]);
+  function applyClients([
+    clientsRes, projectsRes,
+  ]: [Awaited<ReturnType<typeof listClients>>, Awaited<ReturnType<typeof listProjects>>]) {
     setLoading(false);
     if (clientsRes.ok) {
       setClients(clientsRes.data ?? []);
@@ -169,8 +157,19 @@ export function ClientsPage() {
     setProjects(projectsRes.ok ? (projectsRes.data ?? []) : []);
   }
 
+  function load() {
+    setLoading(true);
+    setLoadError(null);
+    setServerMatchIds(null);
+    return Promise.all([listClients(), listProjects()]).then(applyClients);
+  }
+
   useEffect(() => {
-    void load();
+    let active = true;
+    void Promise.all([listClients(), listProjects()]).then((results) => {
+      if (active) applyClients(results);
+    });
+    return () => { active = false; };
   }, []);
 
   /* -------------------- Derived -------------------- */
@@ -226,21 +225,16 @@ export function ClientsPage() {
     };
   }, [clients, projectsByClient]);
 
-  /** Tự chọn khách hàng đầu tiên khi danh sách hiển thị có dữ liệu. */
-  useEffect(() => {
-    if (filtered.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    setSelectedId((prev) =>
-      prev && filtered.some((c) => c.id === prev) ? prev : filtered[0].id,
-    );
-  }, [filtered]);
+  const selected = filtered.find((client) => client.id === preferredClientId) ?? filtered[0] ?? null;
+  const selectedId = selected?.id ?? null;
 
-  const selected = useMemo(
-    () => clients.find((c) => c.id === selectedId) ?? null,
-    [clients, selectedId],
-  );
+  useEffect(() => {
+    if (!userPickedRef.current) return;
+    if (typeof window === "undefined") return;
+    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    userPickedRef.current = false;
+  }, [selectedId]);
 
   const selectedProjects = selected
     ? (projectsByClient.get(selected.id) ?? [])

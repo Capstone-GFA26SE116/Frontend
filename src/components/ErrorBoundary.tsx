@@ -30,7 +30,6 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
     // Giữ lại log để debug; trong console của trình duyệt là đủ.
-    // eslint-disable-next-line no-console
     console.error("[ErrorBoundary]", this.props.label ?? "app", error, info.componentStack);
   }
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { CenterToasts, useCenterToast } from "../../components/Toast";
+import { CenterToasts } from "../../components/Toast";
+import { useCenterToast } from "../../components/useCenterToast";
 import {
   getProductiveHours,
   saveProductiveHoursOnboarding,

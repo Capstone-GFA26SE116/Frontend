@@ -17,6 +17,7 @@ import { ChatHistoryPanel } from "../copilot/ChatHistoryPanel";
 import { isTaskDone } from "../copilot/ai-chat-logic";
 import { ProjectTree } from "../copilot/ProjectTree";
 import { useProjectChat } from "../copilot/useProjectChat";
+import { ProjectReview, ProjectUpdateCard } from "./ProjectDiscussion";
 import { ProjectUnderstanding } from "./ProjectUnderstanding";
 import { TaskCompanion } from "./TaskCompanion";
 import "../copilot/copilot.css";
@@ -55,10 +56,17 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
   const [confirmed, setConfirmed] = useState(false);
   const [deferred, setDeferred] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
+  const projectSaveInFlight = useRef(false);
   const scheduleInFlight = useRef(false);
   const didLoadPending = useRef(false);
   const scopeChosen = useRef(false);
   const notes = chat.messages.findLast((message) => message.notes)?.notes;
+  const latestUpdateByField = new Map(
+    chat.messages.flatMap((message) =>
+      (message.notes?.project_updates ?? []).map((change) => [change.field, message.id] as const)
+    ),
+  );
+  const schedulable = chat.tasks.filter(canSchedule);
   const savedDraft = chat.savedDraft && chat.messages.some((message) => message.id === chat.savedDraft?.messageId)
     ? chat.savedDraft : null;
   const savedTasks = savedDraft?.result.milestones.flatMap((milestone) => milestone.tasks) ?? [];
@@ -257,6 +265,22 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
     {schedulePanel}
   </>;
 
+  const projectReview = chat.project && !chat.treeLoading ? (
+    <ProjectReview
+      project={chat.project}
+      tasks={chat.tasks}
+      milestones={chat.milestones}
+      incomplete={!!chat.treeError}
+      canPlan={!!chat.conversationId && !chat.waiting && !chat.applying && chat.aiErrorKind !== "plan_locked" &&
+        !["archived", "completed"].includes(chat.project.status.toLowerCase())}
+      onPlan={handlers.onPlan}
+      onSplit={sample ? { title: sample.title, open: () => openTask(sample) } : undefined}
+      onSchedule={schedulable.length && !busy ? () => void suggest({
+        ids: schedulable.map((task) => task.id), title: `${schedulable.length} việc có sẵn`,
+      }) : undefined}
+    />
+  ) : null;
+
   return (
     <div className="aic aic--embedded" data-pane={pane ?? "chat"}>
       <ChatHistoryPanel
@@ -308,6 +332,23 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         aiError={chat.aiError}
         onRetry={handlers.onRetry}
         companion={{
+          review: chat.messages.length && projectReview
+            ? <details className="pc-review-history"><summary>Rà soát dự án</summary>{projectReview}</details>
+            : projectReview,
+          renderUpdate: (message) => {
+            const project = chat.project;
+            if (!project) return null;
+            return message.notes?.project_updates?.filter((change) =>
+              latestUpdateByField.get(change.field) === message.id
+            ).map((change) => <ProjectUpdateCard
+              key={change.field}
+              change={change}
+              project={project}
+              disabled={chat.waiting || chat.applying}
+              submitLockRef={projectSaveInFlight}
+              onReload={chat.reloadProjectTree}
+            />);
+          },
           sampleTask: sample?.title,
           onSampleTask: () => { if (sample) openTask(sample); },
           latestDraftId: chat.latestDraft?.message_id,
@@ -360,8 +401,14 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         draftMilestoneTitles={chat.draftMilestoneTitles}
         loading={chat.treeLoading}
         error={chat.treeError}
-        planningSummary={chat.project && <ProjectUnderstanding key={projectId} projectId={projectId}
-          projectName={chat.project.name} notes={notes} refreshKey={chat.messages.at(-1)?.id} />}
+        planningSummary={<>
+          {chat.project?.description && <details className="pc-planning-summary">
+            <summary>Mô tả dự án</summary>
+            <p className="pc-project-description">{chat.project.description}</p>
+          </details>}
+          {chat.project && <ProjectUnderstanding key={projectId} projectId={projectId}
+            projectName={chat.project.name} notes={notes} refreshKey={chat.messages.at(-1)?.id} />}
+        </>}
         taskActions={(task, subtasks) => canSchedule(task) && <details className="pc-task-actions">
           <summary aria-label={`Thao tác với ${task.title}`}>Thao tác</summary>
           <div className="pc-actions">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   type EditedProjectMilestone,
@@ -49,6 +49,8 @@ export interface PendingFile {
 
 export interface ChatFrameProps {
   companion?: {
+    review?: ReactNode;
+    renderUpdate?: (message: ProjectChatMessageDto) => ReactNode;
     sampleTask?: string;
     onSampleTask?: () => void;
     latestDraftId?: string;
@@ -216,7 +218,8 @@ export function ChatFrame(props: ChatFrameProps) {
 
       {/* ============ Tin nhắn ============ */}
       <div className="aic-mid__scroll" ref={scrollRef} aria-live="polite">
-        {messages.length === 0 && !waiting && (
+        {companion?.review}
+        {messages.length === 0 && !waiting && !companion?.review && (
           <div className="aic-mid__empty">
             <span className="material-symbols-outlined">forum</span>
             {companion ? <>
@@ -237,17 +240,19 @@ export function ChatFrame(props: ChatFrameProps) {
         )}
 
         {messages.map((m) => (
-          <MessageRow
-            key={m.id}
-            msg={m}
-            applying={applying}
-            onApplyAndSchedule={onApplyAndSchedule}
-            onApplyOnly={onApplyOnly}
-            onCreateFixedTask={onCreateFixedTask}
-            companion={!!companion}
-            activeDraft={companion?.latestDraftId === m.id}
-            savedReceipt={companion?.savedDraft?.messageId === m.id ? companion.savedDraft.receipt : undefined}
-          />
+          <Fragment key={m.id}>
+            <MessageRow
+              msg={m}
+              applying={applying}
+              onApplyAndSchedule={onApplyAndSchedule}
+              onApplyOnly={onApplyOnly}
+              onCreateFixedTask={onCreateFixedTask}
+              companion={!!companion}
+              activeDraft={companion?.latestDraftId === m.id}
+              savedReceipt={companion?.savedDraft?.messageId === m.id ? companion.savedDraft.receipt : undefined}
+            />
+            {companion?.renderUpdate?.(m)}
+          </Fragment>
         ))}
         {companion && canDraft && !planLocked && <div className="pc-actions">
           <button type="button" className="aic-btn aic-btn--secondary" disabled={busy} onClick={onPlan}>

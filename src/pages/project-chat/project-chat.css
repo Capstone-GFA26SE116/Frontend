@@ -79,7 +79,7 @@
   gap: 8px;
 }
 
-.pc-documents, .pc-task-actions {
+.pc-planning-summary, .pc-documents, .pc-task-actions {
   padding: 7px;
 }
 
@@ -241,4 +241,14 @@
 .pc-understanding__research a {
   color: inherit;
   text-decoration: underline;
+}
+
+.pc-project-review p,
+.pc-project-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pc-review-history > summary {
+  cursor: pointer;
 }

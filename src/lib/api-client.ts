@@ -1082,9 +1082,9 @@ export async function filterProjects(
 
 export interface UpdateProjectRequest {
   name?: string;
-  description?: string;
-  startDate?: string;
-  deadline?: string;
+  description?: string | null;
+  startDate?: string | null;
+  deadline?: string | null;
   clientId?: string | null;
 }
 
@@ -3175,7 +3175,14 @@ export type ProjectChatMode = "discuss" | "plan";
  * Ghi chú đi kèm tin AI loại `discuss`.
  * Mỗi mảng là danh sách câu/ý dạng text do AI sinh ra.
  */
+export interface ProjectChatUpdateDto {
+  field: "scope" | "deadline";
+  value: string;
+  evidence: string;
+}
+
 export interface ProjectChatNotesDto {
+  project_updates?: ProjectChatUpdateDto[];
   ready_to_plan?: boolean;
   /** Đã rõ — những gì AI đã nắm được. */
   clear?: string[] | null;

@@ -185,3 +185,13 @@
     grid-row: 2;
   }
 }
+
+.pc-project-review p,
+.pc-project-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.pc-review-history > summary {
+  cursor: pointer;
+}

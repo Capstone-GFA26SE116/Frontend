@@ -12,11 +12,12 @@ import {
   type ScheduleSlotDto,
   type TaskDto,
 } from "../../lib/api-client";
-import { ChatFrame, MAX_FILES_PER_MESSAGE, NotesCard } from "../copilot/ChatFrame";
+import { ChatFrame, MAX_FILES_PER_MESSAGE } from "../copilot/ChatFrame";
 import { ChatHistoryPanel } from "../copilot/ChatHistoryPanel";
 import { isTaskDone } from "../copilot/ai-chat-logic";
 import { ProjectTree } from "../copilot/ProjectTree";
 import { useProjectChat } from "../copilot/useProjectChat";
+import { ProjectUnderstanding } from "./ProjectUnderstanding";
 import { TaskCompanion } from "./TaskCompanion";
 import "../copilot/copilot.css";
 import "./project-chat.css";
@@ -334,10 +335,8 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         draftMilestoneTitles={chat.draftMilestoneTitles}
         loading={chat.treeLoading}
         error={chat.treeError}
-        planningSummary={notes && <details className="pc-planning-summary">
-          <summary>Tóm tắt để lập kế hoạch</summary>
-          <NotesCard notes={notes} />
-        </details>}
+        planningSummary={chat.project && <ProjectUnderstanding key={projectId} projectId={projectId}
+          projectName={chat.project.name} notes={notes} refreshKey={chat.messages.at(-1)?.id} />}
         taskActions={(task, subtasks) => canSchedule(task) && <details className="pc-task-actions">
           <summary aria-label={`Thao tác với ${task.title}`}>Thao tác</summary>
           <div className="pc-actions">

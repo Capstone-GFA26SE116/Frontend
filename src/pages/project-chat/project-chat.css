@@ -79,7 +79,7 @@
   gap: 8px;
 }
 
-.pc-planning-summary, .pc-documents, .pc-task-actions {
+.pc-documents, .pc-task-actions {
   padding: 7px;
 }
 
@@ -162,4 +162,61 @@
     display: flex;
     grid-row: 2;
   }
+}
+
+.pc-understanding {
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+.pc-understanding summary {
+  cursor: pointer;
+}
+
+.pc-understanding__body,
+.pc-understanding form,
+.pc-understanding form label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pc-understanding__body {
+  margin-top: 8px;
+}
+
+.pc-understanding__body p,
+.pc-understanding__body ul {
+  margin-block: 0;
+}
+
+.pc-understanding__body ul {
+  padding-inline-start: 18px;
+}
+
+.pc-understanding input,
+.pc-understanding textarea,
+.pc-understanding select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.pc-understanding textarea {
+  resize: vertical;
+}
+
+.pc-understanding__research {
+  white-space: pre-wrap;
+}
+
+.pc-understanding__research a {
+  color: inherit;
+  text-decoration: underline;
 }

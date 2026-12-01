@@ -1650,6 +1650,66 @@
 .sch-tg__block-tag--muted { border-color: transparent; }
 
 /* ===========================================================
+ * Chip DEADLINE — hạn chót của công việc (độc lập với `data-flag`)
+ * ----------------------------------------------------------
+ * ⚠️ `data-flag="soon"/"overdue"` = lớp overlay theo giờ BẮT ĐẦU của
+ * khung giờ. `data-deadline` = hạn chót của CÔNG VIỆC.
+ * 1 slot có thể vừa "sắp tới" vừa "deadline gần" → 2 lớp độc lập.
+ * =========================================================== */
+.sch-tg__block-deadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 0 5px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sch-tg__block-deadline .sch-icon-12 { font-size: 11px !important; }
+
+/* Quá hạn — deadline đã qua mà việc chưa xong → đỏ */
+.sch-tg__block-deadline[data-deadline="overdue"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  background: var(--sch-slot-missed-soft);
+  color: var(--sch-slot-missed);
+}
+/* Hết hạn hôm nay → hổ phách */
+.sch-tg__block-deadline[data-deadline="today"] {
+  border-color: rgba(245, 165, 36, 0.55);
+  background: var(--sch-slot-due-soft);
+  color: var(--sch-slot-due);
+}
+/* Còn ≤ 3 ngày → hổ phách nhạt */
+.sch-tg__block-deadline[data-deadline="soon"] {
+  border-color: rgba(245, 165, 36, 0.35);
+  color: var(--sch-slot-due);
+}
+
+/* Card rất ngắn → chip deadline chỉ còn ICON (nhãn bị cắt). */
+.sch-tg__block[data-compact="tight"] .sch-tg__block-deadline {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  padding: 0 2px;
+  border-radius: var(--sch-r-pill);
+  background: transparent;
+}
+.sch-tg__block[data-compact="tight"] .sch-tg__block-deadline-label {
+  display: none;
+}
+
+/* ===========================================================
  * Responsive — lưới giờ co lại ở màn hình nhỏ
  * =========================================================== */
 @media (max-width: 1100px) {
@@ -2106,6 +2166,43 @@
 }
 .sch-chip-event__status[data-slot="unknown"] {
   color: var(--sch-text-3);
+}
+
+/* ===========================================================
+ * Chip DEADLINE trên event chip (tuần/tháng)
+ * ----------------------------------------------------------
+ * Độc lập với `data-flag` (lớp overlay theo giờ bắt đầu của khung giờ).
+ * =========================================================== */
+.sch-chip-event__deadline {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sch-chip-event__deadline .sch-icon-12 { font-size: 11px !important; }
+.sch-chip-event__deadline[data-deadline="overdue"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  background: var(--sch-slot-missed-soft);
+  color: var(--sch-slot-missed);
+}
+.sch-chip-event__deadline[data-deadline="today"] {
+  border-color: rgba(245, 165, 36, 0.55);
+  background: var(--sch-slot-due-soft);
+  color: var(--sch-slot-due);
+}
+.sch-chip-event__deadline[data-deadline="soon"] {
+  border-color: rgba(245, 165, 36, 0.35);
+  color: var(--sch-slot-due);
 }
 
 /*
@@ -2760,6 +2857,44 @@
 .sch-gantt__bar-status[data-slot="skipped"] { color: var(--sch-slot-skipped); }
 .sch-gantt__bar-status[data-slot="proposed"] { color: var(--sch-slot-proposed); }
 .sch-gantt__bar-status[data-slot="postponed"] { color: var(--sch-slot-postponed); }
+
+/* ===========================================================
+ * Chip DEADLINE trên thanh Gantt
+ * ----------------------------------------------------------
+ * Độc lập với `data-flag` (lớp overlay theo giờ bắt đầu của khung giờ).
+ * =========================================================== */
+.sch-gantt__bar-deadline {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+}
+.sch-gantt__bar-deadline .sch-icon-12 { font-size: 11px !important; }
+.sch-gantt__bar-deadline[data-deadline="overdue"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  background: var(--sch-slot-missed-soft);
+  color: var(--sch-slot-missed);
+}
+.sch-gantt__bar-deadline[data-deadline="today"] {
+  border-color: rgba(245, 165, 36, 0.55);
+  background: var(--sch-slot-due-soft);
+  color: var(--sch-slot-due);
+}
+.sch-gantt__bar-deadline[data-deadline="soon"] {
+  border-color: rgba(245, 165, 36, 0.35);
+  color: var(--sch-slot-due);
+}
 
 /* project start/end vertical markers */
 .sch-gantt__marker {

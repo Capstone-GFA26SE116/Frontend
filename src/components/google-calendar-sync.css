@@ -59,7 +59,12 @@
 .gcs-overlay {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  /*
+   * ⚠️ z-index phải CAO HƠN `.site-header` (50) và `.site-user-menu` (100),
+   * vì overlay render qua createPortal ra `document.body` → nằm ngoài
+   * stacking context của page (`.dash` có `isolation: isolate`).
+   */
+  z-index: 120;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -72,7 +77,7 @@
 /* Level 3 — Modal Stack (DESIGN.md › Elevation & Depth) */
 .gcs-panel {
   width: 100%;
-  max-width: 560px;
+  max-width: 880px;
   max-height: min(88vh, 760px);
   display: flex;
   flex-direction: column;
@@ -179,6 +184,28 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ---------- 2 cột (hướng | khoảng ngày) ----------
+   Modal nhiều dữ liệu → tách 2 cột để không phải cuộn dài 1 cột.
+   Mobile / màn hình hẹp → tự về 1 cột. */
+.gcs-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.gcs-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .gcs-cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
 }
 
 .gcs-label {
@@ -502,6 +529,18 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+/* Kết quả: 2 nhóm số liệu (kéo về | đẩy lên) nằm cạnh nhau. */
+.gcs-result-groups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 760px) {
+  .gcs-result-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Metadata: chiều + chế độ + khoảng thực tế BE đã dùng */

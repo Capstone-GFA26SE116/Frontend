@@ -147,6 +147,14 @@ interface CalEvent {
    * (`Proposed` không Start được, `InProgress` hiện nút Stop...).
    */
   slotStatus?: string | null;
+  /**
+   * Deadline của CÔNG VIỆC (ISO 8601) — dùng cho lớp overlay deadline.
+   *
+   * ⚠️ Task cá nhân → lấy từ `TaskDto.deadline`.
+   * ⚠️ Slot việc nhóm (`taskId = null`) → lấy từ `GET /api/my-group-tasks`
+   * (`MyGroupTaskDto.deadline`), vì `ev.task` là `undefined`.
+   */
+  taskDeadline?: string | null;
   /** Item gốc: TaskDto | SubtaskDto | ScheduleSlotDto | null (khi là Google event). */
   task?: TaskDto;
   subtask?: SubtaskDto;
@@ -846,6 +854,17 @@ export function SchedulePage() {
   >({});
 
   /**
+   * Map `groupTaskId` → deadline của việc nhóm (ISO 8601).
+   *
+   * ⚠️ Slot việc nhóm có `taskId = null` → `ev.task` là `undefined` → không
+   * lấy được deadline từ `TaskDto`. Ta lấy từ `GET /api/my-group-tasks`
+   * (`MyGroupTaskDto.deadline`) — cùng nguồn với tên nhóm ở trên.
+   */
+  const [groupDeadlinesByTaskId, setGroupDeadlinesByTaskId] = useState<
+    Record<string, string>
+  >({});
+
+  /**
    * Lỗi hiển thị bằng POP-UP (tiếng Anh).
    *
    * Dùng cho mọi thao tác thất bại trên trang lịch (xoá slot, sửa slot…)
@@ -1040,13 +1059,16 @@ export function SchedulePage() {
     void listMyGroupWork().then((res) => {
       if (cancelled || !res.ok) return;
       const map: Record<string, string> = {};
+      const dlMap: Record<string, string> = {};
       for (const t of res.data?.tasks ?? []) {
         if (t.groupName) map[t.taskId] = t.groupName;
+        if (t.deadline) dlMap[t.taskId] = t.deadline;
       }
       for (const st of res.data?.subTasks ?? []) {
         if (st.groupName) map[st.taskId] = st.groupName;
       }
       setGroupNamesByTaskId(map);
+      setGroupDeadlinesByTaskId(dlMap);
     });
     return () => { cancelled = true; };
   }, []);
@@ -1575,6 +1597,17 @@ export function SchedulePage() {
         subtask: item.subTaskId
           ? subtasks.find((x) => x.id === item.subTaskId)
           : undefined,
+        /*
+         * Deadline của công việc (để lớp overlay deadline trên lịch).
+         *
+         * ⚠️ Slot việc nhóm: `taskId = null` → `tasksById[...]` không có →
+         * fallback sang map deadline của việc nhóm (`my-group-tasks`).
+         */
+        taskDeadline:
+          (item.taskId ? tasksById[item.taskId]?.deadline : null) ??
+          (item.groupTaskId
+            ? groupDeadlinesByTaskId[item.groupTaskId] ?? null
+            : null),
       }));
     }
 
@@ -1599,6 +1632,7 @@ export function SchedulePage() {
             projectId: t.projectId,
             projectName: projectsById[t.projectId]?.name ?? null,
             task: t,
+            taskDeadline: t.deadline ?? null,
           });
         }
       }
@@ -1623,6 +1657,7 @@ export function SchedulePage() {
             projectId: t.projectId,
             projectName: projectsById[t.projectId]?.name ?? null,
             task: t,
+            taskDeadline: t.deadline ?? null,
           });
         }
       }
@@ -1659,6 +1694,8 @@ export function SchedulePage() {
               : null,
             subtask: st,
             task: parent,
+            // Subtask KHÔNG có deadline riêng → dùng deadline của task cha.
+            taskDeadline: parent?.deadline ?? null,
           });
         }
       }
@@ -1708,12 +1745,22 @@ export function SchedulePage() {
           scheduleSlot: slot,
           task: parentTask,
           subtask: parentSubtask,
+          /*
+           * Deadline của công việc.
+           *  • Slot cá nhân → deadline của task cha (subtask không có deadline riêng).
+           *  • Slot việc nhóm (`taskId = null`) → deadline của việc nhóm.
+           */
+          taskDeadline:
+            parentTask?.deadline ??
+            (slot.groupTaskId
+              ? groupDeadlinesByTaskId[slot.groupTaskId] ?? null
+              : null),
         });
       }
     }
 
     return list;
-  }, [tasks, subtasks, scheduleSlots, calendarItems, tasksById, projectsById, groupNamesByTaskId]);
+  }, [tasks, subtasks, scheduleSlots, calendarItems, tasksById, projectsById, groupNamesByTaskId, groupDeadlinesByTaskId]);
 
   /* ---------- Bước 2: gộp event theo task → lịch chỉ hiện task, click mở modal subtask ---------- */
   const events = useMemo<CalEvent[]>(() => {
@@ -1783,6 +1830,11 @@ export function SchedulePage() {
         slotStatus: evs[0].status,
         scheduleSlot: evs[0].scheduleSlot,
         subtask: evs[0].subtask,
+        // Deadline của việc nhóm (mọi slot con cùng task cha → cùng deadline).
+        taskDeadline:
+          evs[0].taskDeadline ??
+          groupDeadlinesByTaskId[groupTaskId] ??
+          null,
         aggregatedSlots: Array.from(
           new Map(
             evs
@@ -1852,6 +1904,8 @@ export function SchedulePage() {
         // Gắn event gốc đầu tiên (slot hoặc subtask) + toàn bộ danh sách con
         scheduleSlot: evs[0].scheduleSlot,
         subtask: evs[0].subtask,
+        // Deadline của task cha (mọi slot con cùng task → cùng deadline).
+        taskDeadline: parentTask?.deadline ?? evs[0].taskDeadline ?? null,
         // Danh sách block con để modal hiển thị: ưu tiên slot thật, nếu không có
         // thì dùng chính các event gốc (subtask event từ BE).
         // Dedupe theo slot id — tránh modal đếm trùng khi 1 slot xuất hiện nhiều lần.
@@ -1896,7 +1950,7 @@ export function SchedulePage() {
     list.push(...filtered, ...aggregateEvents);
 
     return list;
-  }, [rawEvents, tasksById, projectsById]);
+  }, [rawEvents, tasksById, projectsById, groupDeadlinesByTaskId]);
 
   /**
    * Event đã áp bộ lọc trạng thái slot.
@@ -3464,9 +3518,17 @@ function TimeBlock({
    * cùng 1 trạng thái, kể cả khối đã `Done` vẫn hiện badge "Approved".
    */
   const vis = useMemo(() => {
+    /*
+     * Deadline của công việc → truyền vào `slotVisual()` để tính lớp
+     * overlay deadline (quá hạn / hôm nay / còn ≤ 3 ngày).
+     *
+     * ⚠️ Ưu tiên deadline của TASK CHA (đồng nhất cả khối gộp); nếu không
+     * có (slot việc nhóm) → dùng deadline của chính event.
+     */
+    const deadline = ev.task?.deadline ?? ev.taskDeadline ?? null;
     // Khối KHÔNG có slot con (event đơn lẻ) → status của chính event.
     if (seg.blocks.length === 0) {
-      return slotVisual(slotStatusOf(ev), seg.start);
+      return slotVisual(slotStatusOf(ev), seg.start, undefined, deadline, isDone);
     }
     /*
      * Khối có N slot con → lấy trạng thái ĐẠI DIỆN trong khối này.
@@ -3487,10 +3549,16 @@ function TimeBlock({
         seg.blocks.find((b) => !!b.scheduleSlotId) ??
         seg.blocks[0] ??
         ev;
-      return slotVisual(slotStatusOfChild(rep), seg.start);
+      return slotVisual(
+        slotStatusOfChild(rep),
+        seg.start,
+        undefined,
+        deadline,
+        isDone,
+      );
     }
-    return slotVisual(best.status, seg.start);
-  }, [seg.blocks, seg.start, ev]);
+    return slotVisual(best.status, seg.start, undefined, deadline, isDone);
+  }, [seg.blocks, seg.start, ev, isDone]);
 
   /**
    * Id của slot thuộc ĐÚNG khối giờ này.
@@ -3699,6 +3767,27 @@ function TimeBlock({
           </span>
         )}
 
+        {/* Chip DEADLINE — hạn chót của công việc.
+         *
+         * ⚠️ Độc lập với `flag` (lớp overlay theo giờ BẮT ĐẦU của khung giờ):
+         * 1 slot có thể vừa "sắp tới" vừa "deadline gần".
+         *
+         * Hiện ở mức ưu tiên cao hơn chip meta (deadline quan trọng hơn "loại
+         * công việc") → dùng `showSubs` (≥ 56px) chứ không phải `showMeta`.
+         */}
+        {vis.deadline !== "none" && vis.deadlineLabel && showSubs && (
+          <span
+            className="sch-tg__block-deadline"
+            data-deadline={vis.deadline}
+            title={`Deadline ${vis.deadlineLabel}`}
+          >
+            <span className="material-symbols-outlined sch-icon-12">
+              {vis.deadline === "overdue" ? "event_busy" : "schedule"}
+            </span>
+            <span className="sch-tg__block-deadline-label">{vis.deadlineLabel}</span>
+          </span>
+        )}
+
         {/* Chip meta: loại công việc / nhóm / nguồn */}
         {showMeta && (
         <span className="sch-tg__block-meta">
@@ -3748,7 +3837,8 @@ function TimeBlock({
       data-tone={dotFor(ev)}
       data-slot={vis.key}
       data-flag={vis.flag ?? undefined}
-      title={`${taskName}${subName ? ` · ${subName}` : ""} · ${fmtTime(seg.start)} – ${fmtTime(seg.end)}`}
+      data-deadline={vis.deadline === "none" ? undefined : vis.deadline}
+      title={`${taskName}${subName ? ` · ${subName}` : ""} · ${fmtTime(seg.start)} – ${fmtTime(seg.end)}${vis.deadlineLabel ? ` · Deadline ${vis.deadlineLabel}` : ""}`}
     >
       {body}
     </button>
@@ -3991,7 +4081,17 @@ function GanttView({
         {allEvents.map((ev) => {
           const dayIdx = days.findIndex((d) => isSameDay(d.date, ev.start));
           /** Lớp hiển thị của slot (chỉ hiển thị). */
-          const gVis = slotVisual(representativeSlotStatus(ev), ev.start);
+          const evIsDone = (() => {
+            const s = (ev.status ?? "").toLowerCase();
+            return s === "done" || s === "completed";
+          })();
+          const gVis = slotVisual(
+            representativeSlotStatus(ev),
+            ev.start,
+            undefined,
+            ev.task?.deadline ?? ev.taskDeadline ?? null,
+            evIsDone,
+          );
           const colStart = Math.max(0, dayIdx);
           const span = ev.isAllDay
             ? Math.max(1, Math.ceil((ev.end.getTime() - ev.start.getTime()) / 86_400_000))
@@ -4019,16 +4119,32 @@ function GanttView({
                   className={`sch-gantt__bar sch-tone--${dotFor(ev)}`}
                   data-slot={gVis.key}
                   data-flag={gVis.flag ?? undefined}
+                  data-deadline={gVis.deadline === "none" ? undefined : gVis.deadline}
                   style={{
                     gridColumn: `${colStart + 1} / span ${Math.min(span, days.length - colStart)}`,
                   }}
                   onClick={() => onSelectEvent(ev)}
-                  title={ev.title}
+                  title={`${ev.title}${gVis.deadlineLabel ? ` · Deadline ${gVis.deadlineLabel}` : ""}`}
                 >
                   <span className="material-symbols-outlined sch-icon-14">
                     {ev.source === "milestone" ? "flag" : ev.isAllDay ? "event" : "schedule"}
                   </span>
                   <span className="sch-gantt__bar-text">{ev.title}</span>
+                  {/* Chip DEADLINE — hạn chót của công việc (độc lập với `flag`). */}
+                  {gVis.deadline !== "none" && gVis.deadlineLabel && (
+                    <span
+                      className="sch-gantt__bar-deadline"
+                      data-deadline={gVis.deadline}
+                      title={`Deadline ${gVis.deadlineLabel}`}
+                    >
+                      <span className="material-symbols-outlined sch-icon-12">
+                        {gVis.deadline === "overdue" ? "event_busy" : "schedule"}
+                      </span>
+                      <span className="sch-gantt__bar-deadline-label">
+                        {gVis.deadlineLabel}
+                      </span>
+                    </span>
+                  )}
                   {gVis.key !== "unknown" && (
                     <span className="sch-gantt__bar-status" data-slot={gVis.key} data-flag={gVis.flag ?? undefined}>
                       <span className="material-symbols-outlined sch-icon-12">{gVis.icon}</span>
@@ -4103,8 +4219,15 @@ function EventChip({
 
   /** Lớp hiển thị của slot (chỉ hiển thị — không ảnh hưởng logic). */
   const vis = useMemo(
-    () => slotVisual(representativeSlotStatus(ev), ev.start),
-    [ev],
+    () =>
+      slotVisual(
+        representativeSlotStatus(ev),
+        ev.start,
+        undefined,
+        ev.task?.deadline ?? ev.taskDeadline ?? null,
+        isDone,
+      ),
+    [ev, isDone],
   );
 
   const chip = (
@@ -4115,7 +4238,14 @@ function EventChip({
       data-tone={dotFor(ev)}
       data-slot={vis.key}
       data-flag={vis.flag ?? undefined}
-      title={[ev.task?.title, ev.title].filter(Boolean).join(" · ")}
+      data-deadline={vis.deadline === "none" ? undefined : vis.deadline}
+      title={[
+        ev.task?.title,
+        ev.title,
+        vis.deadlineLabel ? `Deadline ${vis.deadlineLabel}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     >
       <span className="sch-chip-event__dot" data-tone={dotFor(ev)} data-slot={vis.key} />
       <div className="sch-chip-event__body">
@@ -4139,6 +4269,21 @@ function EventChip({
           </span>
         )}
       </div>
+      {/* Chip DEADLINE — hạn chót của công việc (độc lập với `flag`). */}
+      {vis.deadline !== "none" && vis.deadlineLabel && (
+        <span
+          className="sch-chip-event__deadline"
+          data-deadline={vis.deadline}
+          title={`Deadline ${vis.deadlineLabel}`}
+        >
+          <span className="material-symbols-outlined sch-icon-12">
+            {vis.deadline === "overdue" ? "event_busy" : "schedule"}
+          </span>
+          {!compact && (
+            <span className="sch-chip-event__deadline-label">{vis.deadlineLabel}</span>
+          )}
+        </span>
+      )}
       {vis.key !== "unknown" && (
         <span
           className={`sch-chip-event__status${compact ? " sch-chip-event__status--compact" : ""}`}

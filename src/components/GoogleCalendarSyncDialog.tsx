@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import type {
   GoogleCalendarSyncDirection,
   GoogleCalendarSyncResultDto,
@@ -171,7 +172,7 @@ export function GoogleCalendarSyncDialog({
 
   const isRange = !!(from || to);
 
-  return (
+  return createPortal(
     <div
       className="gcs-overlay"
       onMouseDown={(e) => {
@@ -225,112 +226,126 @@ export function GoogleCalendarSyncDialog({
               )}
             </>
           ) : (
-            <>
-          {/* Hướng đồng bộ */}
-          <p className="gcs-label">Sync direction</p>
-          <div className="gcs-directions" role="radiogroup" aria-label="Sync direction">
-            {DIRECTION_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={direction === opt.value}
-                className={`gcs-dir${direction === opt.value ? " gcs-dir--on" : ""}`}
-                onClick={() => setDirection(opt.value)}
-                disabled={busy}
-              >
-                <span className="gcs-dir-icon" aria-hidden="true">
-                  <span className="material-symbols-outlined">{opt.icon}</span>
-                </span>
-                <span className="gcs-dir-text">
-                  <span className="gcs-dir-label">{opt.label}</span>
-                  <span className="gcs-dir-hint">{opt.hint}</span>
-                </span>
-                <span className="gcs-dir-dot" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
+            /* ---------- 2 cột: hướng | khoảng ngày ----------
+               Cột trái: chọn hướng (radio cards) + cảnh báo.
+               Cột phải: khoảng ngày + tóm tắt + lỗi.
+               Trên màn hình hẹp tự về 1 cột (xem @media trong CSS). */
+            <div className="gcs-cols">
+              {/* ======= Cột 1 — hướng đồng bộ ======= */}
+              <section className="gcs-col">
+                <p className="gcs-label">Sync direction</p>
+                <div
+                  className="gcs-directions"
+                  role="radiogroup"
+                  aria-label="Sync direction"
+                >
+                  {DIRECTION_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={direction === opt.value}
+                      className={`gcs-dir${direction === opt.value ? " gcs-dir--on" : ""}`}
+                      onClick={() => setDirection(opt.value)}
+                      disabled={busy}
+                    >
+                      <span className="gcs-dir-icon" aria-hidden="true">
+                        <span className="material-symbols-outlined">{opt.icon}</span>
+                      </span>
+                      <span className="gcs-dir-text">
+                        <span className="gcs-dir-label">{opt.label}</span>
+                        <span className="gcs-dir-hint">{opt.hint}</span>
+                      </span>
+                      <span className="gcs-dir-dot" aria-hidden="true" />
+                    </button>
+                  ))}
+                </div>
 
-          {/* Cảnh báo chiều đẩy lên ghi vào lịch Google thật */}
-          {direction !== "FromGoogle" && (
-            <p className="gcs-note">
-              <span className="material-symbols-outlined">info</span>
-              <span>
-                Pushing up writes to your real Google Calendar. Only blocks in{" "}
-                <strong>Approved</strong>, <strong>Due</strong>,{" "}
-                <strong>In Progress</strong> or <strong>Overrun</strong> status
-                can be pushed.
-              </span>
-            </p>
-          )}
+                {/* Cảnh báo chiều đẩy lên ghi vào lịch Google thật */}
+                {direction !== "FromGoogle" && (
+                  <p className="gcs-note">
+                    <span className="material-symbols-outlined">info</span>
+                    <span>
+                      Pushing up writes to your real Google Calendar. Only
+                      blocks in <strong>Approved</strong>, <strong>Due</strong>,{" "}
+                      <strong>In Progress</strong> or <strong>Overrun</strong>{" "}
+                      status can be pushed.
+                    </span>
+                  </p>
+                )}
+              </section>
 
-          {/* Khoảng ngày */}
-          <p className="gcs-label">Date range</p>
-          <p className="gcs-hint">
-            Leave blank to sync as before — only pulling the changes since your
-            last sync.
-          </p>
-          <div className="gcs-dates">
-            <label className="gcs-date">
-              <span className="gcs-date-label">From</span>
-              <input
-                type="date"
-                className="gcs-input"
-                value={from}
-                onChange={(e) => setFrom(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-            <label className="gcs-date">
-              <span className="gcs-date-label">To</span>
-              <input
-                type="date"
-                className="gcs-input"
-                value={to}
-                onChange={(e) => setTo(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-          </div>
+              {/* ======= Cột 2 — khoảng ngày ======= */}
+              <section className="gcs-col">
+                <p className="gcs-label">Date range</p>
+                <p className="gcs-hint">
+                  Leave blank to sync as before — only pulling the changes since
+                  your last sync.
+                </p>
+                <div className="gcs-dates">
+                  <label className="gcs-date">
+                    <span className="gcs-date-label">From</span>
+                    <input
+                      type="date"
+                      className="gcs-input"
+                      value={from}
+                      onChange={(e) => setFrom(e.target.value)}
+                      disabled={busy}
+                    />
+                  </label>
+                  <label className="gcs-date">
+                    <span className="gcs-date-label">To</span>
+                    <input
+                      type="date"
+                      className="gcs-input"
+                      value={to}
+                      onChange={(e) => setTo(e.target.value)}
+                      disabled={busy}
+                    />
+                  </label>
+                </div>
 
-          {/* Tóm tắt khoảng */}
-          <p className="gcs-summary">
-            <span className="material-symbols-outlined gcs-icon-14">
-              calendar_month
-            </span>
-            <span>{rangeLabel}</span>
-            {isRange && (
-              <span className="gcs-summary-mode">Full range mode</span>
-            )}
-          </p>
+                {/* Tóm tắt khoảng */}
+                <p className="gcs-summary">
+                  <span className="material-symbols-outlined gcs-icon-14">
+                    calendar_month
+                  </span>
+                  <span>{rangeLabel}</span>
+                  {isRange && (
+                    <span className="gcs-summary-mode">Full range mode</span>
+                  )}
+                </p>
 
-          {/* Lỗi */}
-          {dateError && (
-            <p className="gcs-error" role="alert">
-              <span className="material-symbols-outlined">error</span>
-              {dateError}
-            </p>
-          )}
-          {serverError && (
-            <p className="gcs-error" role="alert">
-              <span className="material-symbols-outlined">error</span>
-              {serverError}
-            </p>
-          )}
+                {/* Lỗi */}
+                {dateError && (
+                  <p className="gcs-error" role="alert">
+                    <span className="material-symbols-outlined">error</span>
+                    {dateError}
+                  </p>
+                )}
+                {serverError && (
+                  <p className="gcs-error" role="alert">
+                    <span className="material-symbols-outlined">error</span>
+                    {serverError}
+                  </p>
+                )}
 
-          {/* Kết nối hết hạn → gợi ý kết nối lại Google (spec mục 4) */}
-          {needsReconnect && (
-            <button
-              type="button"
-              className="gcs-btn gcs-btn--ghost gcs-btn--full"
-              onClick={() => onReconnect?.()}
-              disabled={busy}
-            >
-              <span className="material-symbols-outlined gcs-icon-14">link</span>
-              Reconnect Google Calendar
-            </button>
-          )}
-            </>
+                {/* Kết nối hết hạn → gợi ý kết nối lại Google (spec mục 4) */}
+                {needsReconnect && (
+                  <button
+                    type="button"
+                    className="gcs-btn gcs-btn--ghost gcs-btn--full"
+                    onClick={() => onReconnect?.()}
+                    disabled={busy}
+                  >
+                    <span className="material-symbols-outlined gcs-icon-14">
+                      link
+                    </span>
+                    Reconnect Google Calendar
+                  </button>
+                )}
+              </section>
+            </div>
           )}
         </div>
 
@@ -367,7 +382,8 @@ export function GoogleCalendarSyncDialog({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -461,30 +477,32 @@ export function GoogleCalendarSyncResult({
         {rangeText && <span className="gcs-meta-chip gcs-meta-chip--muted">{rangeText}</span>}
       </div>
 
-      <div className="gcs-result-group">
-        <p className="gcs-result-title">From Google</p>
-        <div className="gcs-result-stats">
-          {pulled.map((s) => (
-            <div key={s.label} className="gcs-stat">
-              <span className="gcs-stat-value">{s.value}</span>
-              <span className="gcs-stat-label">{s.label}</span>
-            </div>
-          ))}
+      <div className="gcs-result-groups">
+        <div className="gcs-result-group">
+          <p className="gcs-result-title">From Google</p>
+          <div className="gcs-result-stats">
+            {pulled.map((s) => (
+              <div key={s.label} className="gcs-stat">
+                <span className="gcs-stat-value">{s.value}</span>
+                <span className="gcs-stat-label">{s.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
 
-      <div className="gcs-result-group">
-        <p className="gcs-result-title">To Google</p>
-        <div className="gcs-result-stats">
-          {pushed.map((s) => (
-            <div
-              key={s.label}
-              className={`gcs-stat${s.label === "Errors" && s.value > 0 ? " gcs-stat--bad" : ""}`}
-            >
-              <span className="gcs-stat-value">{s.value}</span>
-              <span className="gcs-stat-label">{s.label}</span>
-            </div>
-          ))}
+        <div className="gcs-result-group">
+          <p className="gcs-result-title">To Google</p>
+          <div className="gcs-result-stats">
+            {pushed.map((s) => (
+              <div
+                key={s.label}
+                className={`gcs-stat${s.label === "Errors" && s.value > 0 ? " gcs-stat--bad" : ""}`}
+              >
+                <span className="gcs-stat-value">{s.value}</span>
+                <span className="gcs-stat-label">{s.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 

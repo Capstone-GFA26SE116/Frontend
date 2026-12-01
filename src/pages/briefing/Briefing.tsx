@@ -25,12 +25,31 @@ import "./briefing.css";
  *
  * Quy tắc:
  *   - Read-only: endpoint này **không** tốn quota AI, không gọi LLM.
- *   - `schedule[]` của AI chỉ để HIỂN THIỊ. Nguồn sự thật cho các
+ *   - `schedule[]` của AI chỉ để HIỂN THỊ. Nguồn sự thật cho các
  *     hành động tương tác (bấm slot để bắt đầu focus) vẫn là
  *     `GET /api/calendar` của BE — vì calendar BE giàu thông tin hơn
  *     (subTaskId, googleEventId, syncFailed, isManualOverride).
  *   - `top_tasks[]` KHÔNG có `project_id` (chỉ có `project_name` dạng
  *     text) → không deep-link được tới project. Chỉ hiển thị.
+ *
+ * ─────────────────────────────────────────────────────────────
+ * THIẾT KẾ GIAO DIỆN (theo DESIGN.md — Voltagent)
+ * ─────────────────────────────────────────────────────────────
+ *  • Nền canvas #101010, chrome hairline #3d3a39, 1 accent xanh
+ *    #00d992 — KHÔNG thêm accent thứ hai cho chrome.
+ *  • Không gradient mesh, không shadow trên card: elevation =
+ *    hairline + 1 dải xanh 2px làm accent.
+ *  • Inter cho narrative, SF Mono cho MỌI con số / giờ / mã.
+ *  • Eyebrow: Inter 600 / 14px / tracking 2.52px (chữ signature).
+ *  • Tiêu đề trang: display-lg (36px / 400) — calm, không 700+.
+ *  • Tiêu đề card: display-sm (20px / 600).
+ *  • Bo góc: 8px cho card, 6px cho button/input, pill CHỈ cho
+ *    status tag.
+ *
+ * Bố cục cố định 2 cột (KHÔNG dùng `:nth-child` để chia cột —
+ * vì card cảnh báo chỉ render khi có data nên vị trí sẽ nhảy):
+ *    cột trái  → Task nên làm + Task thiếu thời gian
+ *    cột phải → Lịch hôm nay (sticky)
  *
  * Scope class prefix `.brf-*`.
  * =========================================================== */
@@ -58,24 +77,39 @@ function fmtHHmm(iso: string | null | undefined): string {
   ).padStart(2, "0")}`;
 }
 
-/** "30/10/2026" — ngày kiểu Việt Nam, không phụ thuộc locale máy. */
+/**
+ * "1h 30m" — khoảng thời gian giữa 2 mốc.
+ * Trả `null` nếu thiếu mốc hoặc mốc không hợp lệ.
+ */
+function fmtSpan(
+  fromIso: string | null | undefined,
+  toIso: string | null | undefined,
+): string | null {
+  if (!fromIso || !toIso) return null;
+  const a = new Date(fromIso).getTime();
+  const b = new Date(toIso).getTime();
+  if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return null;
+  return fmtMinutes(Math.round((b - a) / 60_000));
+}
+
+/** "12/01/2026" — ngày kiểu Anh, không phụ thuộc locale máy. */
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("vi-VN", {
+  return d.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
   });
 }
 
-/** "Thứ Sáu" — tên ngày trong tuần. */
+/** "Tuesday" — tên ngày trong tuần. */
 function fmtWeekday(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const raw = d.toLocaleDateString("vi-VN", { weekday: "long" });
+  const raw = d.toLocaleDateString("en-GB", { weekday: "long" });
   return raw.charAt(0).toUpperCase() + raw.slice(1);
 }
 
@@ -88,11 +122,11 @@ const REASON_META: Record<
   BriefingReasonCode,
   { icon: string; label: string; tone: string }
 > = {
-  overdue: { icon: "event_busy", label: "Quá hạn", tone: "danger" },
-  at_risk: { icon: "warning", label: "Thiếu thời gian", tone: "warning" },
-  in_progress: { icon: "play_circle", label: "Đang làm", tone: "info" },
-  deadline_soon: { icon: "schedule", label: "Sắp đến hạn", tone: "neutral" },
-  bias: { icon: "psychology", label: "Lệch ước lượng", tone: "primary" },
+  overdue: { icon: "event_busy", label: "Overdue", tone: "danger" },
+  at_risk: { icon: "warning", label: "Short on time", tone: "warning" },
+  in_progress: { icon: "play_circle", label: "In progress", tone: "info" },
+  deadline_soon: { icon: "schedule", label: "Due soon", tone: "neutral" },
+  bias: { icon: "psychology", label: "Estimate drift", tone: "primary" },
 };
 
 /** Nhãn + màu cho nguồn của 1 dòng lịch. */
@@ -106,6 +140,14 @@ const KIND_META: Record<
   /* Slot của việc nhóm (AI PR #58) — mở việc nhóm, không mở task cá nhân. */
   group: { icon: "groups", label: "Group" },
 };
+
+/** Thứ tự hiển thị trong chú giải timeline. */
+const KIND_ORDER: BriefingScheduleItem["kind"][] = [
+  "slot",
+  "fixed",
+  "google",
+  "group",
+];
 
 /* ===========================================================
  * Main page
@@ -125,7 +167,7 @@ export function BriefingPage() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const res = await getTodayBriefing("vi");
+    const res = await getTodayBriefing("en");
     if (res.ok) {
       setData(res.data);
     } else {
@@ -140,7 +182,7 @@ export function BriefingPage() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const res = await getTodayBriefing("vi");
+      const res = await getTodayBriefing("en");
       if (cancelled) return;
       if (res.ok) {
         setData(res.data);
@@ -187,9 +229,67 @@ export function BriefingPage() {
     });
   }, [data]);
 
-  const topTasks: BriefingTopTask[] = data?.top_tasks ?? [];
-  const atRisk: BriefingAtRisk[] = data?.at_risk ?? [];
+  const topTasks = useMemo<BriefingTopTask[]>(
+    () => data?.top_tasks ?? [],
+    [data],
+  );
+  const atRisk = useMemo<BriefingAtRisk[]>(
+    () => data?.at_risk ?? [],
+    [data],
+  );
   const hint = data?.productive_hint ?? null;
+
+  /** Các loại nguồn thực sự xuất hiện trong timeline (để chú giải). */
+  const timelineKinds = useMemo(() => {
+    const set = new Set(timeline.map((t) => t.kind));
+    return KIND_ORDER.filter((k) => set.has(k));
+  }, [timeline]);
+
+  /** Tổng số phút task ưu tiên còn lại — hiển thị bằng mono counter. */
+  const remainingTotal = useMemo(
+    () =>
+      topTasks.reduce((sum, t) => sum + Math.max(0, t.remaining_minutes ?? 0), 0),
+    [topTasks],
+  );
+
+  /**
+   * Dải số liệu: mọi con số đều là SF Mono theo DESIGN.md.
+   *
+   * ⚠️ Chỉ 4 mục — số mục phải CHIA HẾT số cột ở mọi breakpoint, nếu không
+   * hàng cuối sẽ lủng lẳng (5 item / 3 cột → hàng 2 chỉ 2 ô).
+   * "Focus windows" không kể ở đây vì đã hiện ngay trong hero (ranges).
+   */
+  const stats = useMemo(
+    () => [
+      {
+        key: "focus",
+        label: "Priority tasks",
+        value: topTasks.length,
+        icon: "target",
+      },
+      {
+        key: "remaining",
+        label: "Time left",
+        value: remainingTotal > 0 ? fmtMinutes(remainingTotal) : "—",
+        icon: "hourglass_top",
+        text: true,
+      },
+      {
+        key: "risk",
+        label: "Short on time",
+        value: atRisk.length,
+        icon: "warning",
+        tone: atRisk.length > 0 ? "warn" : undefined,
+      },
+      {
+        key: "schedule",
+        label: "Schedule items",
+        value: timeline.length,
+        icon: "calendar_month",
+      },
+    ],
+    [topTasks.length, remainingTotal, atRisk.length, timeline.length],
+  );
 
   return (
     <div className="brf">
@@ -207,7 +307,7 @@ export function BriefingPage() {
               </span>
               Daily Briefing
             </span>
-            <h1 className="brf-title">Hôm nay bạn cần biết</h1>
+            <h1 className="brf-title">What you need to know today</h1>
             <p className="brf-sub">
               {data ? (
                 <>
@@ -215,7 +315,7 @@ export function BriefingPage() {
                   <span className="brf-mono">{data.time_zone}</span>
                 </>
               ) : (
-                "AI tổng hợp task, lịch và khung giờ tập trung của bạn."
+                "AI brings together your tasks, schedule and peak-focus windows."
               )}
             </p>
           </div>
@@ -235,10 +335,13 @@ export function BriefingPage() {
               >
                 refresh
               </span>
-              <span>Làm mới</span>
+              <span>Refresh</span>
             </button>
             <Link to="/copilot" className="brf-btn brf-btn--primary">
-              <span className="material-symbols-outlined brf-btn-icon" aria-hidden="true">
+              <span
+                className="material-symbols-outlined brf-btn-icon"
+                aria-hidden="true"
+              >
                 neurology
               </span>
               <span>AI Copilot</span>
@@ -258,7 +361,7 @@ export function BriefingPage() {
               className="brf-btn brf-btn--ghost brf-btn--sm"
               onClick={() => void load()}
             >
-              Thử lại
+              Try again
             </button>
           </div>
         )}
@@ -266,44 +369,59 @@ export function BriefingPage() {
         {/* ============ Loading ============ */}
         {loading && !data && (
           <div className="brf-state" role="status">
-            <span className="material-symbols-outlined brf-state-icon" aria-hidden="true">
+            <span
+              className="material-symbols-outlined brf-state-icon"
+              aria-hidden="true"
+            >
               progress_activity
             </span>
-            <span>Đang tổng hợp briefing hôm nay…</span>
+            <span>Building today's briefing…</span>
           </div>
         )}
 
         {data && (
           <>
-            {/* ============ Hero: gợi ý của AI ============ */}
+            {/* ============ Hero: gợi ý của AI ============
+                Flat canvas + dải xanh 2px bên trái (green-divider-band).
+                KHÔNG gradient — DESIGN.md không dùng gradient mesh. */}
             <section className="brf-hero">
-              <div className="brf-hero-icon" aria-hidden="true">
-                <span className="material-symbols-outlined">neurology</span>
-              </div>
-              <div className="brf-hero-body">
-                {hint ? (
-                  <>
-                    <p className="brf-hero-text">{hint.text}</p>
-                    {hint.ranges.length > 0 && (
-                      <div className="brf-hero-ranges">
-                        {hint.ranges.map((r, i) => (
-                          <span className="brf-range" key={`${r.start}-${i}`}>
-                            <span className="material-symbols-outlined brf-range-icon" aria-hidden="true">
-                              schedule
+              <div className="brf-hero-main">
+                <div className="brf-hero-icon" aria-hidden="true">
+                  <span className="material-symbols-outlined">neurology</span>
+                </div>
+                <div className="brf-hero-body">
+                  <p className="brf-hero-eyebrow">Gợi ý của AI</p>
+                  {hint ? (
+                    <>
+                      <p className="brf-hero-text">{hint.text}</p>
+                      {hint.ranges.length > 0 && (
+                        <div className="brf-hero-ranges">
+                          {hint.ranges.map((r, i) => (
+                            <span className="brf-range" key={`${r.start}-${i}`}>
+                              <span
+                                className="material-symbols-outlined brf-range-icon"
+                                aria-hidden="true"
+                              >
+                                schedule
+                              </span>
+                              <span className="brf-mono">
+                                {r.start} – {r.end}
+                              </span>
                             </span>
-                            {r.start} – {r.end}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p className="brf-hero-text brf-hero-text--muted">
-                    Chưa có dữ liệu giờ tập trung — hoàn tất vài phiên focus để AI
-                    học được khung giờ của bạn.
-                  </p>
-                )}
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="brf-hero-text brf-hero-text--muted">
+                      Chưa có dữ liệu giờ tập trung — hoàn tất vài phiên focus để AI
+                      học được khung giờ của bạn.
+                    </p>
+                  )}
+                </div>
               </div>
+
+              {/* Cờ trạng thái — pill, nằm cạnh nhau ngang */}
               <div className="brf-hero-flags">
                 <span
                   className={
@@ -318,7 +436,10 @@ export function BriefingPage() {
                       : "Chưa liên kết Google Calendar"
                   }
                 >
-                  <span className="material-symbols-outlined brf-flag-icon" aria-hidden="true">
+                  <span
+                    className="material-symbols-outlined brf-flag-icon"
+                    aria-hidden="true"
+                  >
                     event
                   </span>
                   {data.calendar_connected
@@ -327,7 +448,10 @@ export function BriefingPage() {
                 </span>
                 {data.has_pending_proposal && (
                   <Link to="/copilot" className="brf-flag brf-flag--pending">
-                    <span className="material-symbols-outlined brf-flag-icon" aria-hidden="true">
+                    <span
+                      className="material-symbols-outlined brf-flag-icon"
+                      aria-hidden="true"
+                    >
                       pending_actions
                     </span>
                     AI đang chờ duyệt lịch
@@ -336,211 +460,330 @@ export function BriefingPage() {
               </div>
             </section>
 
-            <div className="brf-grid">
-              {/* ============ Task nên làm hôm nay ============ */}
-              <section className="brf-card">
-                <div className="brf-card-head">
-                  <div className="brf-card-head-left">
-                    <span className="material-symbols-outlined brf-card-icon brf-card-icon--primary" aria-hidden="true">
-                      target
+            {/* ============ Dải số liệu ============
+                Counter đơn vị, SF Mono — đúng "metric counter" của brand. */}
+            <section className="brf-stats" aria-label="Tổng quan hôm nay">
+              {stats.map((s) => (
+                <div
+                  key={s.key}
+                  className={
+                    "brf-stat" + (s.tone === "warn" ? " brf-stat--warn" : "")
+                  }
+                >
+                  <span className="brf-stat-head">
+                    <span
+                      className="material-symbols-outlined brf-stat-icon"
+                      aria-hidden="true"
+                    >
+                      {s.icon}
                     </span>
-                    <h2 className="brf-card-title">Task nên làm hôm nay</h2>
-                  </div>
-                  {topTasks.length > 0 && (
-                    <span className="brf-card-meta">{topTasks.length} task</span>
-                  )}
+                    <span className="brf-stat-label">{s.label}</span>
+                  </span>
+                  <span
+                    className={
+                      "brf-stat-value" + (s.text ? " brf-stat-value--text" : "")
+                    }
+                  >
+                    {s.value}
+                  </span>
                 </div>
+              ))}
+            </section>
 
-                {topTasks.length === 0 ? (
-                  <p className="brf-card-sub">
-                    Hôm nay không có task nào ưu tiên — hoặc bạn đã xong hết.
-                  </p>
-                ) : (
-                  <ul className="brf-list">
-                    {topTasks.map((t) => (
-                      <li className="brf-task" key={t.task_id}>
-                        <div className="brf-task-main">
-                          <span className="brf-task-title">{t.title}</span>
-                          <span className="brf-task-meta">
-                            {t.project_name}
-                            <span className="brf-dot" aria-hidden="true">
-                              ·
-                            </span>
-                            Hạn {fmtDate(t.deadline)}
-                            <span className="brf-dot" aria-hidden="true">
-                              ·
-                            </span>
-                            {t.remaining_minutes > 0
-                              ? `còn ${fmtMinutes(t.remaining_minutes)}`
-                              : "đã quá hạn"}
+            {/* ============ 2 cột cố định ============
+                Cột trái: task. Cột phải: lịch (sticky).
+                KHÔNG dùng :nth-child → vị trí ổn định dù data có hay không. */}
+            <div className="brf-grid">
+              <div className="brf-col brf-col--main">
+                {/* ============ Task nên làm hôm nay ============ */}
+                <section className="brf-card">
+                  <div className="brf-card-head">
+                    <div className="brf-card-head-left">
+                      <span
+                        className="material-symbols-outlined brf-card-icon brf-card-icon--primary"
+                        aria-hidden="true"
+                      >
+                        target
+                      </span>
+                      <h2 className="brf-card-title">Task nên làm hôm nay</h2>
+                    </div>
+                    {topTasks.length > 0 && (
+                      <span className="brf-card-meta brf-mono">
+                        {topTasks.length} task
+                      </span>
+                    )}
+                  </div>
+
+                  {topTasks.length === 0 ? (
+                    <div className="brf-empty">
+                      <span
+                        className="material-symbols-outlined brf-empty-icon"
+                        aria-hidden="true"
+                      >
+                        task_alt
+                      </span>
+                      <p className="brf-empty-text">
+                        Hôm nay không có task nào ưu tiên — hoặc bạn đã xong hết.
+                      </p>
+                    </div>
+                  ) : (
+                    <ul className="brf-list">
+                      {topTasks.map((t, i) => (
+                        <li className="brf-task" key={t.task_id}>
+                          <span className="brf-task-index brf-mono" aria-hidden="true">
+                            {String(i + 1).padStart(2, "0")}
                           </span>
-                        </div>
-                        <div className="brf-task-reasons">
-                          {t.reasons.map((r, i) => {
-                            const meta = REASON_META[r.code] ?? REASON_META.bias;
-                            return (
-                              <span
-                                className={`brf-reason brf-reason--${meta.tone}`}
-                                key={`${r.code}-${i}`}
-                                title={r.text}
-                              >
+                          <div className="brf-task-main">
+                            <span className="brf-task-title">{t.title}</span>
+                            <span className="brf-task-meta">
+                              <span className="brf-task-project">
+                                {t.project_name}
+                              </span>
+                              <span className="brf-dot" aria-hidden="true">
+                                ·
+                              </span>
+                              <span>Hạn {fmtDate(t.deadline)}</span>
+                            </span>
+                            {t.similar_warning && (
+                              <p className="brf-task-warning">
                                 <span
-                                  className="material-symbols-outlined brf-reason-icon"
+                                  className="material-symbols-outlined brf-task-warning-icon"
                                   aria-hidden="true"
                                 >
-                                  {meta.icon}
+                                  history
                                 </span>
+                                {t.similar_warning.text}
+                              </p>
+                            )}
+                          </div>
+                          <div className="brf-task-side">
+                            <span
+                              className={
+                                "brf-remaining brf-mono" +
+                                (t.remaining_minutes > 0
+                                  ? ""
+                                  : " brf-remaining--overdue")
+                              }
+                              title="Thời gian còn lại tới deadline"
+                            >
+                              {t.remaining_minutes > 0
+                                ? fmtMinutes(t.remaining_minutes)
+                                : "quá hạn"}
+                            </span>
+                            {t.reasons.length > 0 && (
+                              <div className="brf-task-reasons">
+                                {t.reasons.map((r, j) => {
+                                  const meta = REASON_META[r.code] ?? REASON_META.bias;
+                                  return (
+                                    <span
+                                      className={`brf-reason brf-reason--${meta.tone}`}
+                                      key={`${r.code}-${j}`}
+                                      title={r.text}
+                                    >
+                                      <span
+                                        className="material-symbols-outlined brf-reason-icon"
+                                        aria-hidden="true"
+                                      >
+                                        {meta.icon}
+                                      </span>
+                                      {meta.label}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+
+                {/* ============ Thiếu thời gian ============ */}
+                {atRisk.length > 0 && (
+                  <section className="brf-card brf-card--warn">
+                    <div className="brf-card-head">
+                      <div className="brf-card-head-left">
+                        <span
+                          className="material-symbols-outlined brf-card-icon brf-card-icon--warn"
+                          aria-hidden="true"
+                        >
+                          warning
+                        </span>
+                        <h2 className="brf-card-title">Task thiếu thời gian</h2>
+                      </div>
+                      <span className="brf-card-meta brf-mono">
+                        {atRisk.length} task
+                      </span>
+                    </div>
+                    <ul className="brf-list brf-list--compact">
+                      {atRisk.map((t) => (
+                        <li className="brf-task" key={t.task_id}>
+                          <div className="brf-task-main">
+                            <span className="brf-task-title">{t.title}</span>
+                            <span className="brf-task-meta">
+                              <span>Hạn {fmtDate(t.deadline)}</span>
+                            </span>
+                          </div>
+                          <span className="brf-missing brf-mono">
+                            Thiếu {fmtMinutes(t.missing_minutes)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
+
+              {/* ============ Lịch hôm nay ============ */}
+              <div className="brf-col brf-col--side">
+                <section className="brf-card brf-card--schedule">
+                  <div className="brf-card-head">
+                    <div className="brf-card-head-left">
+                      <span
+                        className="material-symbols-outlined brf-card-icon"
+                        aria-hidden="true"
+                      >
+                        calendar_month
+                      </span>
+                      <h2 className="brf-card-title">Lịch hôm nay</h2>
+                    </div>
+                    {timeline.length > 0 && (
+                      <span className="brf-card-meta brf-mono">
+                        {timeline.length} mục
+                      </span>
+                    )}
+                  </div>
+
+                  {timeline.length === 0 ? (
+                    <div className="brf-empty">
+                      <span
+                        className="material-symbols-outlined brf-empty-icon"
+                        aria-hidden="true"
+                      >
+                        event_busy
+                      </span>
+                      <p className="brf-empty-text">
+                        Chưa có khối thời gian nào hôm nay. Mở AI Copilot để AI
+                        xếp hộ bạn theo deadline gần nhất.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Chú giải nguồn — để màu dot không bị "màu rác" */}
+                      {timelineKinds.length > 1 && (
+                        <div className="brf-legend">
+                          {timelineKinds.map((k) => {
+                            const meta = KIND_META[k] ?? KIND_META.slot;
+                            return (
+                              <span className="brf-legend-item" key={k}>
+                                <span
+                                  className={`brf-legend-dot brf-legend-dot--${k}`}
+                                  aria-hidden="true"
+                                />
                                 {meta.label}
                               </span>
                             );
                           })}
                         </div>
-                        {t.similar_warning && (
-                          <p className="brf-task-warning">
-                            <span
-                              className="material-symbols-outlined brf-task-warning-icon"
-                              aria-hidden="true"
-                            >
-                              history
-                            </span>
-                            {t.similar_warning.text}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                      )}
 
-              {/* ============ Thiếu thời gian ============ */}
-              {atRisk.length > 0 && (
-                <section className="brf-card brf-card--warn">
-                  <div className="brf-card-head">
-                    <div className="brf-card-head-left">
-                      <span className="material-symbols-outlined brf-card-icon brf-card-icon--warn" aria-hidden="true">
-                        warning
-                      </span>
-                      <h2 className="brf-card-title">Task thiếu thời gian</h2>
-                    </div>
-                    <span className="brf-card-meta">{atRisk.length} task</span>
-                  </div>
-                  <ul className="brf-list">
-                    {atRisk.map((t) => (
-                      <li className="brf-task" key={t.task_id}>
-                        <div className="brf-task-main">
-                          <span className="brf-task-title">{t.title}</span>
-                          <span className="brf-task-meta">
-                            Hạn {fmtDate(t.deadline)}
-                          </span>
-                        </div>
-                        <span className="brf-missing">
-                          Thiếu {fmtMinutes(t.missing_minutes)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {/* ============ Lịch hôm nay ============ */}
-              <section className="brf-card">
-                <div className="brf-card-head">
-                  <div className="brf-card-head-left">
-                    <span className="material-symbols-outlined brf-card-icon" aria-hidden="true">
-                      calendar_month
-                    </span>
-                    <h2 className="brf-card-title">Lịch hôm nay</h2>
-                  </div>
-                  {timeline.length > 0 && (
-                    <span className="brf-card-meta">{timeline.length} mục</span>
-                  )}
-                </div>
-
-                {timeline.length === 0 ? (
-                  <p className="brf-card-sub">
-                    Chưa có khối thời gian nào hôm nay. Mở AI Copilot để AI xếp hộ
-                    bạn theo deadline gần nhất.
-                  </p>
-                ) : (
-                  <ul className="brf-timeline">
-                    {timeline.map((it) => {
-                      const meta = KIND_META[it.kind] ?? KIND_META.slot;
-                      /*
-                       * Slot của việc nhóm (AI PR #58): `task_id` là id việc
-                       * nhóm → bấm vào mở trang nhóm, KHÔNG mở `/tasks/{id}`.
-                       */
-                      const groupHref =
-                        it.kind === "group" && it.group_id
-                          ? `/groups/${it.group_id}`
-                          : null;
-                      const row = (
-                        <>
-                          <span className="brf-tl-time brf-mono">
-                            {it.allDay ? "Cả ngày" : `${fmtHHmm(it.start)}`}
-                          </span>
-                          <span className="brf-tl-bar" aria-hidden="true">
-                            <span
-                              className={`brf-tl-dot brf-tl-dot--${it.kind}`}
-                            />
-                          </span>
-                          <span className="brf-tl-body">
-                            <span className="brf-tl-title">{it.title}</span>
-                            <span className="brf-tl-meta">
-                              <span className="brf-kind">
-                                <span
-                                  className="material-symbols-outlined brf-kind-icon"
-                                  aria-hidden="true"
-                                >
-                                  {meta.icon}
-                                </span>
-                                {meta.label}
+                      <ul className="brf-timeline">
+                        {timeline.map((it) => {
+                          const meta = KIND_META[it.kind] ?? KIND_META.slot;
+                          /*
+                           * Slot của việc nhóm (AI PR #58): `task_id` là id việc
+                           * nhóm → bấm vào mở trang nhóm, KHÔNG mở `/tasks/{id}`.
+                           */
+                          const groupHref =
+                            it.kind === "group" && it.group_id
+                              ? `/groups/${it.group_id}`
+                              : null;
+                          const span = it.allDay
+                            ? null
+                            : fmtSpan(it.start, it.end);
+                          const row = (
+                            <>
+                              <span className="brf-tl-time brf-mono">
+                                {it.allDay ? "Cả ngày" : fmtHHmm(it.start)}
                               </span>
-                              {!it.allDay && it.end && (
-                                <>
-                                  <span className="brf-dot" aria-hidden="true">
-                                    ·
+                              <span className="brf-tl-bar" aria-hidden="true">
+                                <span
+                                  className={`brf-tl-dot brf-tl-dot--${it.kind}`}
+                                />
+                              </span>
+                              <span className="brf-tl-body">
+                                <span className="brf-tl-title">{it.title}</span>
+                                <span className="brf-tl-meta">
+                                  <span className="brf-kind">
+                                    <span
+                                      className="material-symbols-outlined brf-kind-icon"
+                                      aria-hidden="true"
+                                    >
+                                      {meta.icon}
+                                    </span>
+                                    {meta.label}
                                   </span>
-                                  <span className="brf-mono">{fmtHHmm(it.end)}</span>
-                                </>
+                                  {!it.allDay && it.end && (
+                                    <>
+                                      <span className="brf-dot" aria-hidden="true">
+                                        ·
+                                      </span>
+                                      <span className="brf-mono">
+                                        {fmtHHmm(it.end)}
+                                      </span>
+                                    </>
+                                  )}
+                                  {span && (
+                                    <>
+                                      <span className="brf-dot" aria-hidden="true">
+                                        ·
+                                      </span>
+                                      <span className="brf-mono">{span}</span>
+                                    </>
+                                  )}
+                                  {it.status && (
+                                    <>
+                                      <span className="brf-dot" aria-hidden="true">
+                                        ·
+                                      </span>
+                                      <span
+                                        className={
+                                          "brf-status" +
+                                          (it.status === "Done"
+                                            ? " brf-status--done"
+                                            : "")
+                                        }
+                                      >
+                                        {it.status === "Done" ? "Đã xong" : "Đã duyệt"}
+                                      </span>
+                                    </>
+                                  )}
+                                </span>
+                              </span>
+                            </>
+                          );
+                          return (
+                            <li className="brf-tl" key={it.key}>
+                              {groupHref ? (
+                                <Link
+                                  to={groupHref}
+                                  className="brf-tl-link"
+                                  title="Open this group task"
+                                >
+                                  {row}
+                                </Link>
+                              ) : (
+                                row
                               )}
-                              {it.status && (
-                                <>
-                                  <span className="brf-dot" aria-hidden="true">
-                                    ·
-                                  </span>
-                                  <span
-                                    className={
-                                      "brf-status" +
-                                      (it.status === "Done" ? " brf-status--done" : "")
-                                    }
-                                  >
-                                    {it.status === "Done" ? "Đã xong" : "Đã duyệt"}
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                          </span>
-                        </>
-                      );
-                      return (
-                        <li className="brf-tl" key={it.key}>
-                          {groupHref ? (
-                            <Link
-                              to={groupHref}
-                              className="brf-tl-link"
-                              title="Open this group task"
-                            >
-                              {row}
-                            </Link>
-                          ) : (
-                            row
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              </div>
             </div>
           </>
         )}

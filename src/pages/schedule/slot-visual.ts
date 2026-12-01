@@ -57,6 +57,79 @@ export type SlotVisualKey =
  */
 export type SlotTimeFlag = "soon" | "live" | "overdue" | null;
 
+/**
+ * Trạng thái DEADLINE của task (không phải của slot).
+ *
+ * ⚠️ ĐÂY LÀ CHIỀU ĐỘC LẬP với `SlotTimeFlag`:
+ *   • `SlotTimeFlag`  → lớp overlay theo giờ BẮT ĐẦU của khung giờ.
+ *   • `SlotDeadlineState` → lớp overlay theo HẠN CHẾT của công việc.
+ *
+ * 1 slot có thể vừa "sắp tới" (khung giờ) vừa "deadline gần" (công việc)
+ * → phải là 2 trường riêng, không gộp chung 1 enum.
+ *
+ * - `overdue` : deadline đã qua mà task chưa xong.
+ * - `today`   : deadline là hôm nay.
+ * - `soon`    : deadline còn ≤ 3 ngày.
+ * - `none`    : không có deadline / còn xa / task đã xong.
+ */
+export type SlotDeadlineState = "overdue" | "today" | "soon" | "none";
+
+/** Số ngày còn lại tới deadline (âm = đã quá hạn, 0 = hôm nay). */
+export function daysUntilDeadline(
+  deadline: string | null | undefined,
+): number | null {
+  if (!deadline) return null;
+  const d = new Date(deadline);
+  if (Number.isNaN(d.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(d);
+  target.setHours(0, 0, 0, 0);
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
+}
+
+/**
+ * Trạng thái deadline của 1 task.
+ *
+ * ⚠️ Ngưỡng "sắp tới" = **3 ngày** → khớp với `ProjectDetail.tsx` và
+ * `Milestones.tsx` (cùng cách so sánh theo ngày, so với midnight).
+ *
+ * @param deadline Deadline của task (ISO 8601) — `null` nếu không có.
+ * @param isDone   Task đã xong → deadline không còn ý nghĩa → `"none"`.
+ */
+export function slotDeadlineState(
+  deadline: string | null | undefined,
+  isDone: boolean = false,
+): SlotDeadlineState {
+  if (isDone) return "none";
+  const days = daysUntilDeadline(deadline);
+  if (days === null) return "none";
+  if (days < 0) return "overdue";
+  if (days === 0) return "today";
+  if (days <= 3) return "soon";
+  return "none";
+}
+
+/**
+ * Nhãn ngắn cho chip deadline (tiếng Anh, dùng trên lịch).
+ *
+ * - `overdue` → "2d late"
+ * - `today`   → "Due today"
+ * - `soon`    → "in 2d"
+ * - `none`    → "" (không hiện)
+ */
+export function slotDeadlineLabel(
+  state: SlotDeadlineState,
+  days: number | null,
+): string {
+  if (state === "none") return "";
+  if (state === "today") return "Due today";
+  if (days === null) return "";
+  const n = Math.abs(days);
+  if (state === "overdue") return n === 1 ? "1d late" : `${n}d late`;
+  return n === 1 ? "in 1d" : `in ${n}d`;
+}
+
 export interface SlotVisual {
   /** Khoá để gắn vào `data-slot` của DOM. */
   key: SlotVisualKey;
@@ -66,6 +139,17 @@ export interface SlotVisual {
   flag: SlotTimeFlag;
   /** Icon Material Symbols (rỗng = không dùng icon). */
   icon: string;
+  /**
+   * Trạng thái DEADLINE của task → gắn vào `data-deadline`.
+   *
+   * ⚠️ Độc lập với `flag` — 1 slot có thể vừa `flag="soon"` vừa
+   * `deadline="overdue"`.
+   */
+  deadline: SlotDeadlineState;
+  /** Số ngày còn lại tới deadline (âm = đã quá hạn, `null` = không có). */
+  deadlineDays: number | null;
+  /** Nhãn ngắn cho chip deadline (rỗng = không hiện). */
+  deadlineLabel: string;
 }
 
 const PHASE_TO_KEY: Record<FocusSlotPhase, SlotVisualKey> = {
@@ -101,14 +185,19 @@ const SOON_WINDOW_HOURS = 24;
 /**
  * Tính lớp hiển thị của 1 slot.
  *
- * @param status Status của SLOT (ưu tiên `slotStatus`, fallback `status`).
- * @param start  Giờ bắt đầu của slot (dùng cho lớp "sắp tới" / "quá hạn").
- * @param now    Thời điểm hiện tại (mặc định `new Date()`).
+ * @param status       Status của SLOT (ưu tiên `slotStatus`, fallback `status`).
+ * @param start        Giờ bắt đầu của slot (dùng cho lớp "sắp tới" / "quá hạn").
+ * @param now          Thời điểm hiện tại (mặc định `new Date()`).
+ * @param taskDeadline Deadline của CÔNG VIỆC (ISO 8601) — dùng cho lớp
+ *                     overlay deadline (quá hạn / hôm nay / còn ≤ 3 ngày).
+ * @param isDone       Công việc đã xong → không hiện deadline.
  */
 export function slotVisual(
   status: string | null | undefined,
   start?: Date | null,
   now: Date = new Date(),
+  taskDeadline?: string | null,
+  isDone: boolean = false,
 ): SlotVisual {
   const phase = toSlotPhase(status);
   const key = PHASE_TO_KEY[phase];
@@ -136,7 +225,24 @@ export function slotVisual(
     }
   }
 
-  return { key, label, flag, icon: KEY_ICON[key] };
+  /*
+   * Lớp DEADLINE — độc lập với `flag` ở trên.
+   *
+   * ⚠️ Task đã `Done` → deadline không còn ý nghĩa → `"none"`.
+   */
+  const deadlineDays = daysUntilDeadline(taskDeadline);
+  const deadline = slotDeadlineState(taskDeadline, isDone);
+  const deadlineLabel = slotDeadlineLabel(deadline, deadlineDays);
+
+  return {
+    key,
+    label,
+    flag,
+    icon: KEY_ICON[key],
+    deadline,
+    deadlineDays,
+    deadlineLabel,
+  };
 }
 
 /**

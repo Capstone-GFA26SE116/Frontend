@@ -46,6 +46,9 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 24px;
+  /* Hàng giữa (tiêu đề + nút) cách hàng mô tả một chút — dùng `row-gap` riêng. */
+  row-gap: 18px;
+  column-gap: 24px;
   flex-wrap: wrap;
   padding: 24px;
   border: 1px solid var(--hairline, #3d3a39);
@@ -189,12 +192,30 @@
   line-height: 14px;
 }
 
+/*
+ * Mô tả nhóm — trải HẾT chiều ngang header (1 hàng riêng).
+ *
+ * Trước đây nằm trong `.gdt-header-text` với `max-width: 68ch` → phía bên
+ * phải header trống trơn dù mô tả rất dài. Nay `.gdt-desc` là con trực tiếp
+ * của `.gdt-header` (flex row, có wrap) → cho nó chiếm hết hàng riêng.
+ *
+ * ⚠️ `order: 3` — trong DOM `.gdt-desc` nằm TRƯỚC `.gdt-header-actions`
+ * (để mô tả luôn nằm sát dưới tiêu đề trong cây nguồn) → dùng `order` để
+ * dàn layout:
+ *   - `.gdt-header-text`    : order 1  (breadcrumb / tên / tags)
+ *   - `.gdt-header-actions` : order 2  (nút bấm)
+ *   - `.gdt-desc`           : order 3  (mô tả, hàng riêng, trải hết bề ngang)
+ */
 .gdt-desc {
-  margin: 14px 0 0;
-  max-width: 68ch;
+  order: 3;
+  flex: 1 1 100%;
+  width: 100%;
+  margin: 0;
   font-size: 15px;
   line-height: 24px;
   color: var(--body, #bdbdbd);
+  max-width: none;
+  overflow-wrap: anywhere;
 }
 
 .gdt-header-actions {
@@ -202,6 +223,7 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  order: 2;
 }
 
 /* ===========================================================
@@ -1698,17 +1720,48 @@ select.gdt-input {
 
 .gdt-form-error {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 10px;
   margin: 0;
-  color: var(--danger, #ff6b6b);
-  font-size: 12px;
-  line-height: 16px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 107, 107, 0.14) 0%,
+      rgba(255, 107, 107, 0.06) 100%
+    );
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-left: 3px solid rgba(255, 129, 129, 0.85);
+  color: #ffb3b3;
+  font-size: 13px;
+  line-height: 19px;
   font-weight: 500;
+  box-shadow: 0 4px 16px -8px rgba(255, 107, 107, 0.5);
+  animation: gdt-form-error-in 180ms ease-out;
 }
 .gdt-form-error .material-symbols-outlined {
-  font-size: 14px;
+  font-size: 18px;
   flex-shrink: 0;
+  color: #ff8080;
+}
+
+/* Gợi ý nhỏ dưới field (không phải lỗi — chỉ hướng dẫn). */
+.gdt-form-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--mute, #8b949e);
+}
+@keyframes gdt-form-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .gdt-form-actions {

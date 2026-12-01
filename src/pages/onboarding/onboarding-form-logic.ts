@@ -233,6 +233,11 @@ export interface UseOnboardingForm {
   submitting: boolean;
   submitError: string | null;
   submit: () => Promise<boolean>;
+  /**
+   * Bỏ qua onboarding → lưu luôn giá trị MẶC ĐỊNH (6 trường bắt buộc)
+   * rồi điều hướng vào app. User chỉnh lại sau ở trang Profile.
+   */
+  skip: () => Promise<boolean>;
   reset: () => void;
 }
 
@@ -338,6 +343,72 @@ export function useOnboardingForm(onSuccess?: () => void): UseOnboardingForm {
     return true;
   }, [form, onSuccess]);
 
+  /**
+   * Bỏ qua onboarding.
+   *
+   * ⚠️ Vì sao KHÔNG chỉ navigate đi mà không gọi API:
+   *   BE chỉ set cờ `onboardingCompleted = true` khi nhận
+   *   `POST /api/me/onboarding`. Nếu chỉ điều hướng, `GET /api/me` vẫn
+   *   trả `onboardingCompleted: false` → `ProtectedRoute` gate lại đẩy user
+   *   về `/onboarding` → **kẹt vĩnh viễn** (kể cả khi F5).
+   *
+   * → Skip vẫn gọi API, nhưng chỉ với 6 trường BẮT BUỘC (giữ giá trị user
+   *   đã điền nếu hợp lệ, không hợp lệ → dùng mặc định), bỏ trống 3 trường
+   *   tuỳ chọn. User chỉnh lại sau ở trang Profile.
+   */
+  const skip = useCallback(async (): Promise<boolean> => {
+    setSubmitting(true);
+    setSubmitError(null);
+    setErrors({});
+
+    const defaults = createInitialFormState();
+    /*
+     * Giữ giá trị user ĐÃ ĐIỀN nếu hợp lệ — đừng vứt phí công sức của họ.
+     * Nếu không hợp lệ (VD quên chỉnh "end time") → dùng mặc định.
+     */
+    const candidate: OnboardingFormState = {
+      ...defaults,
+      timeZone: form.timeZone.trim() || defaults.timeZone,
+      workDayStart: form.workDayStart || defaults.workDayStart,
+      workDayEnd: form.workDayEnd || defaults.workDayEnd,
+      worksOnWeekend: form.worksOnWeekend,
+      defaultBufferMinutes: form.defaultBufferMinutes,
+      reminderLeadMinutes: form.reminderLeadMinutes,
+    };
+    const valid = !hasValidationErrors(validateOnboardingForm(candidate));
+    const body = toOnboardingRequest(
+      valid
+        ? candidate
+        : {
+            ...defaults,
+            timeZone: candidate.timeZone,
+            worksOnWeekend: candidate.worksOnWeekend,
+          },
+    );
+
+    const res = await submitOnboarding(body);
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setSubmitError(
+        res.error ||
+          "We couldn't save your default settings. Please try again.",
+      );
+      return false;
+    }
+
+    onSuccess?.();
+    return true;
+  }, [
+    form.timeZone,
+    form.workDayStart,
+    form.workDayEnd,
+    form.worksOnWeekend,
+    form.defaultBufferMinutes,
+    form.reminderLeadMinutes,
+    onSuccess,
+  ]);
+
   const reset = useCallback(() => {
     setForm(createInitialFormState());
     setErrors({});
@@ -356,6 +427,7 @@ export function useOnboardingForm(onSuccess?: () => void): UseOnboardingForm {
     submitting,
     submitError,
     submit,
+    skip,
     reset,
   };
 }

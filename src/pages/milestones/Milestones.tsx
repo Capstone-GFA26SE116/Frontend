@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
 import { CenterToasts } from "../../components/Toast";
 import { useCenterToast } from "../../components/useCenterToast";
+import { MilestoneStatusSelect } from "../../components/MilestoneStatusSelect";
 import {
   createMilestone,
   deleteMilestone,
@@ -23,6 +24,12 @@ import {
   type ProjectDto,
   type TaskDto,
 } from "../../lib/api-client";
+import { todayDateInputValue, validateNotPast } from "../../lib/date-validation";
+import {
+  MILESTONE_STATUS_VALUES,
+  milestoneStatusDescription,
+  milestoneStatusLabel,
+} from "../../lib/milestone-status";
 import "./milestones.css";
 
 /* ===========================================================
@@ -40,15 +47,20 @@ import "./milestones.css";
  * =========================================================== */
 
 /** Enum trạng thái milestone mà BE chấp nhận. */
-const MILESTONE_STATUSES = [
-  "Planned",
-  "InProgress",
-  "Delivered",
-  "InRevision",
-  "Approved",
-] as const;
+type MilestoneStatus =
+  | "Planned"
+  | "InProgress"
+  | "Delivered"
+  | "InRevision"
+  | "Approved";
 
-type MilestoneStatus = (typeof MILESTONE_STATUSES)[number];
+/**
+ * Danh sách trạng thái dùng cho `<select>`.
+ *
+ * ⚠️ Lấy từ `lib/milestone-status.ts` để mọi màn dùng CHUNG một danh sách
+ * (nhãn + mô tả) — không lệch nhau giữa các trang.
+ */
+const MILESTONE_STATUSES = MILESTONE_STATUS_VALUES as readonly MilestoneStatus[];
 
 interface MilestoneForm {
   name: string;
@@ -75,7 +87,14 @@ function statusTone(status: string): "planned" | "active" | "revision" | "done" 
   return "planned";
 }
 
-/** Label đẹp cho status. */
+/**
+ * Label đẹp cho status.
+ *
+ * ⚠️ Hàm này dùng cho CẢ milestone status LẪN task status (task status có
+ * "ToDo"/"Done"/"Skipped" không nằm trong danh sách milestone) → giữ bảng
+ * map riêng, nhưng ưu tiên label chuẩn từ `lib/milestone-status.ts` khi
+ * khớp milestone status.
+ */
 function prettyStatus(status: string): string {
   const s = (status ?? "").toLowerCase();
   const map: Record<string, string> = {
@@ -88,7 +107,7 @@ function prettyStatus(status: string): string {
     approved: "Approved",
     completed: "Completed",
   };
-  return map[s] ?? status ?? "—";
+  return map[s] ?? milestoneStatusLabel(status) ?? "—";
 }
 
 /**
@@ -361,6 +380,12 @@ export function MilestonesPage() {
     const revision = parseInt(form.revisionCount, 10);
     if (!Number.isFinite(revision) || revision < 0) {
       setFormError("Revision count phải là số nguyên ≥ 0.");
+      return;
+    }
+    // Hạn chót phải ở tương lai (không nhận ngày quá khứ).
+    const dateError = validateNotPast("Hạn chót", form.dueDate);
+    if (dateError) {
+      setFormError(dateError);
       return;
     }
 
@@ -731,7 +756,7 @@ export function MilestonesPage() {
                 </button>
               </div>
 
-              <form className="ms-form" onSubmit={handleSubmit}>
+              <form className="ms-form" onSubmit={handleSubmit} noValidate>
                 <div className="ms-field">
                   <label className="ms-label" htmlFor="ms-name">
                     Tên milestone <span className="ms-req">*</span>
@@ -774,6 +799,7 @@ export function MilestonesPage() {
                       id="ms-due"
                       className="ms-input"
                       type="date"
+                      min={todayDateInputValue()}
                       value={form.dueDate}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, dueDate: e.target.value }))
@@ -783,28 +809,20 @@ export function MilestonesPage() {
                 </div>
 
                 <div className="ms-field-row">
-                  <div className="ms-field">
-                    <label className="ms-label" htmlFor="ms-status">
-                      Trạng thái
-                    </label>
-                    <select
-                      id="ms-status"
-                      className="ms-input"
-                      value={form.status}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          status: e.target.value as MilestoneStatus,
-                        }))
-                      }
-                    >
-                      {MILESTONE_STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {prettyStatus(s)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <MilestoneStatusSelect
+                    id="ms-status"
+                    className="ms-field"
+                    labelClassName="ms-label"
+                    selectClassName="ms-input"
+                    label="Trạng thái"
+                    value={form.status}
+                    onChange={(value) =>
+                      setForm((f) => ({
+                        ...f,
+                        status: value as MilestoneStatus,
+                      }))
+                    }
+                  />
                   <div className="ms-field">
                     <label className="ms-label" htmlFor="ms-revision">
                       Revision count
@@ -1079,7 +1097,10 @@ function MilestoneRow({
           <div className="ms-item-head-text">
             <h3 className="ms-item-name">{milestone.name}</h3>
             <div className="ms-item-meta">
-              <span className={`ms-item-status ms-item-status--${tone}`}>
+              <span
+                className={`ms-item-status ms-item-status--${tone}`}
+                title={milestoneStatusDescription(milestone.status) || undefined}
+              >
                 <span className="ms-item-status-dot" aria-hidden="true" />
                 {prettyStatus(milestone.status)}
               </span>

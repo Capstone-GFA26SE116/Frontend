@@ -19,6 +19,14 @@ import {
   type SequenceGate,
 } from "../../components/focus/sequence-logic";
 import { isClosedStatus, toSlotPhase } from "../../components/focus/focus-logic";
+import {
+  slotStatusOf,
+  slotStatusOfChild,
+  slotVisual,
+  SLOT_FILTER_ORDER,
+  SLOT_VISUAL_LABELS,
+  type SlotVisualKey,
+} from "./slot-visual";
 import { useNotificationsContext } from "../../components/focus/notifications-context-state";
 import { signalAffectsSchedule } from "../../hooks/useNotifications";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
@@ -345,7 +353,7 @@ function segmentEvent(ev: CalEvent, day: Date): EventSegment[] {
     .sort((a, b) => a.start - b.start);
 
   if (marks.length === 0) {
-    return [{ ev, start: ev.start, end: ev.end, blocks: [] }];
+    return [{ ev, start: ev.start, end: ev.end, blocks: children }];
   }
 
   /*
@@ -419,6 +427,195 @@ function sourceLabel(source: CalSource): string {
     slot: "Scheduled",
   };
   return m[source?.toLowerCase()] ?? source;
+}
+
+/* ===========================================================
+ * Lọc lịch theo TRẠNG THÁI SLOT (chỉ hiển thị — không đổi logic).
+ * =========================================================== */
+
+/**
+ * Khoá lọc của thanh trạng thái.
+ *
+ * - `SlotVisualKey` → lọc theo status của slot.
+ * - `"soon"` / `"overdue"` → lọc theo LỚP OVERLAY thời gian (không phải
+ *   status của BE): "sắp tới ≤ 24h" và "đã qua giờ mà chưa xong".
+ */
+type SlotFilterKey = SlotVisualKey | "soon" | "overdue";
+
+/**
+ * Slot con này có khớp bộ lọc đang chọn không?
+ *
+ * - `SlotVisualKey` → khớp nếu trạng thái hiển thị của slot con = khoá lọc.
+ * - `"soon"` / `"overdue"` → khớp nếu lớp overlay thời gian của slot con khớp.
+ */
+function childMatchesFilter(child: CalEvent, status: SlotFilterKey): boolean {
+  const vis = slotVisual(slotStatusOfChild(child), child.start);
+  if (status === "soon" || status === "overdue") return vis.flag === status;
+  return vis.key === status;
+}
+
+/**
+ * Thứ tự ưu tiên khi nhiều slot khác trạng thái cùng hiện trên 1 khối:
+ * đang chạy → chưa xong → đã xong.
+ *
+ * ⚠️ Slot ĐANG CHẠY phải đứng đầu: nếu 1 khối gộp cả slot `Done` (13:00) và
+ * slot `InProgress` (15:30) thì badge phải là "In progress" — đó là thông tin
+ * user cần nhất, không phải slot đã xong.
+ */
+function slotStatusPriority(status: string): number {
+  const phase = toSlotPhase(status);
+  if (phase === "InProgress" || phase === "Overrun") return 0;
+  if (
+    phase === "Proposed" ||
+    phase === "Approved" ||
+    phase === "Due" ||
+    phase === "Missed" ||
+    phase === "Postponed"
+  ) {
+    return 1;
+  }
+  if (phase === "Done" || phase === "Skipped" || phase === "Cancelled") return 2;
+  return 3;
+}
+
+/**
+ * Trạng thại ĐẠI DIỆN của 1 event, dùng để tô màu / gắn badge khi event là
+ * event GỘP nhiều slot.
+ *
+ * ⚠️ VÌ SAO CẦN:
+ * `slotStatusOf()` ưu tiên `ev.slotStatus` — với event gộp, đó chỉ là status
+ * của slot ĐẦU TIÊN. Nên chip/Gantt sẽ gắn màu "Approved" cho cả event,
+ * kể cả khi các slot con đã `Done` (mất thông tin) hoặc ngược lại.
+ *
+ * → Ta dùng trạng thái của slot con "đáng chú ý nhất": ưu tiên slot đang
+ * CHẠY (`InProgress`/`Overrun`), rồi slot CHƯA XONG, rồi slot đã xong.
+ * Như vậy 1 task "đang làm" vẫn hiện màu "In progress" dù có slot khác đã
+ * xong, và task đã xong hết thì hiện "Completed".
+ *
+ * @param ev Event (gộp hoặc đơn lẻ).
+ * @returns Status đại diện.
+ */
+function representativeSlotStatus(ev: CalEvent): string {
+  const children = ev.aggregatedEvents ?? [];
+  if (children.length === 0) return slotStatusOf(ev);
+
+  // Ưu tiên theo thứ tự: đang chạy → chưa xong → đã xong.
+  const rank = slotStatusPriority;
+
+  let best: { status: string; r: number } | null = null;
+  for (const child of children) {
+    const s = slotStatusOfChild(child);
+    if (!s) continue;
+    const r = rank(s);
+    if (!best || r < best.r) best = { status: s, r };
+  }
+  return best?.status ?? slotStatusOf(ev);
+}
+
+/**
+ * Tách 1 event GỘP thành các event riêng — mỗi slot con 1 event.
+ *
+ * ⚠️ VÌ SAO CẦN:
+ * Lịch gộp nhiều slot của 1 task thành 1 event (`task-agg-*`). Event đó có
+ * thể chứa slot ở NHIỀU trạng thái khác nhau (slot 1 `Approved`, slot 2
+ * `Done`). Nếu giữ nguyên event gộp:
+ *   - Lọc "Completed" → event vẫn hiện (vì có 1 slot con `Done`) → user thấy
+ *     cả slot `Approved` → đúng cái bug "lọc rồi vẫn thấy slot status khác".
+ *   - Badge/màu của cả event là 1 trạng thái duy nhất → không khớp từng slot.
+ *
+ * → Khi đang lọc, ta TÁCH event gộp thành event riêng cho từng slot con,
+ * mỗi event mang đúng `status` + `slotStatus` của slot đó. Lọc xong còn
+ * event nào khớp thì giữ event đó (đã tách).
+ *
+ * ⚠️ Slot con KHÔNG khớp bộ lọc → bị loại (đúng ý user: "slot khác thì ẩn
+ * đi"). Event gộp mà KHÔNG slot con nào khớp → bị loại hẳn.
+ *
+ * @param ev       Event gộp.
+ * @param status   Bộ lọc đang chọn (null = không lọc → không tách).
+ * @returns Danh sách event sau khi tách (0..n event).
+ */
+function splitAggregatedEvent(
+  ev: CalEvent,
+  status: SlotFilterKey,
+): CalEvent[] {
+  const children = ev.aggregatedEvents ?? [];
+  if (children.length === 0) return [ev];
+
+  const kept = children.filter((child) => childMatchesFilter(child, status));
+  if (kept.length === 0) return [];
+
+  /*
+   * Mỗi slot con → 1 event riêng, mang đúng status của slot đó.
+   *
+   * ⚠️ `id` phải khác nhau để React không báo trùng key, và phải giữ
+   * `scheduleSlotId` để nút Start/Stop trỏ đúng slot.
+   *
+   * ⚠️ `aggregatedEvents` PHẢI giữ lại (chỉ chứa chính slot con này):
+   *  - `segmentEvent()` dùng nó để cắt đúng khung giờ của card → nếu bỏ,
+   *    card sẽ lấy `start`/`end` của event gốc (cả task) → card bị kéo dài
+   *    khác hẳn so với khi bộ lọc = "All" (bug: giao diện đổi khi sort).
+   *  - `EventDetailModal` dùng nó để dựng danh sách "Subtasks" → nếu bỏ,
+   *    modal rơi về fallback (list toàn bộ subtask của task) và mất thông tin
+   *    slot đang bấm (bug: modal lỗi hiển thị subtask).
+   */
+  return kept.map((child, i) => ({
+    ...ev,
+    id: `${ev.id}-split-${child.scheduleSlotId ?? child.id ?? i}`,
+    start: child.start,
+    end: child.end,
+    status: child.status,
+    slotStatus: child.status,
+    scheduleSlotId: child.scheduleSlotId ?? ev.scheduleSlotId ?? null,
+    slotPlannedMinutes:
+      child.slotPlannedMinutes ?? ev.slotPlannedMinutes ?? null,
+    scheduleSlot: child.scheduleSlot ?? ev.scheduleSlot,
+    subTaskId: child.subTaskId ?? null,
+    subtask: child.subtask ?? ev.subtask,
+    // Giữ metadata của CHÍNH slot con này (task/subtask/slot tương ứng).
+    task: child.task ?? ev.task,
+    projectId: child.projectId ?? ev.projectId,
+    projectName: child.projectName ?? ev.projectName,
+    groupTaskId: child.groupTaskId ?? ev.groupTaskId,
+    groupSubTaskId: child.groupSubTaskId ?? ev.groupSubTaskId,
+    groupId: child.groupId ?? ev.groupId,
+    groupName: child.groupName ?? ev.groupName,
+    userId: child.userId ?? ev.userId,
+    // ⚠️ Danh sách con = CHÍNH slot con này (không phải toàn bộ task).
+    aggregatedEvents: [child],
+    aggregatedSlots: child.scheduleSlot ? [child.scheduleSlot] : [],
+  }));
+}
+
+/**
+ * Lọc danh sách event theo trạng thái slot đang chọn.
+ *
+ * - `null` → giữ nguyên tất cả.
+ * - Có trạng thái → chỉ giữ slot ở trạng thái đó.
+ *
+ * ⚠️ Event GỘP được TÁCH thành event riêng cho từng slot con khớp lọc
+ * (xem `splitAggregatedEvent`) → lọc "Completed" chỉ còn lại slot `Done`,
+ * không còn slot `Approved` ẩn bên trong cùng 1 event.
+ *
+ * ⚠️ Event KHÔNG phải slot (deadline all-day, Google event, milestone) sẽ
+ * bị ẩn khi đang lọc — đúng như ý user: "các slot khác thì nó ẩn đi".
+ */
+function filterEventsBySlotStatus(
+  events: CalEvent[],
+  status: SlotFilterKey | null,
+): CalEvent[] {
+  if (!status) return events;
+
+  const out: CalEvent[] = [];
+  for (const ev of events) {
+    // Event gộp → tách thành event riêng cho từng slot con khớp lọc.
+    if (ev.aggregatedEvents && ev.aggregatedEvents.length > 0) {
+      out.push(...splitAggregatedEvent(ev, status));
+      continue;
+    }
+    // Event đơn lẻ → giữ nếu khớp.
+    if (childMatchesFilter(ev, status)) out.push(ev);
+  }
+  return out;
 }
 
 /* ===========================================================
@@ -676,6 +873,18 @@ export function SchedulePage() {
    * bật lại khi có logic thật.
    */
   const [filter] = useState<FilterId>("all");
+  /**
+   * Lọc theo TRẠNG THÁI SLOT.
+   *
+   * `null` = không lọc (hiện tất cả). Bấm vào 1 trạng thái trên thanh lọc
+   * → chỉ những slot có trạng thái đó mới hiện trên lịch; các slot khác
+   * bị ẩn đi. Bấm lại vào trạng thái đang lọc (hoặc nút "All") → bỏ lọc.
+   *
+   * ⚠️ CHỈ ẩn/hiện — KHÔNG thay đổi logic start/stop của slot nào.
+   */
+  const [slotStatusFilter, setSlotStatusFilter] = useState<SlotFilterKey | null>(
+    null,
+  );
   /**
    * View Tuần hiện **trọn 1 tuần lịch: Thứ Hai → Chủ Nhật (7 ngày)**.
    *
@@ -1689,6 +1898,18 @@ export function SchedulePage() {
     return list;
   }, [rawEvents, tasksById, projectsById]);
 
+  /**
+   * Event đã áp bộ lọc trạng thái slot.
+   *
+   * ⚠️ CHỈ ảnh hưởng phần hiển thị trên lịch (week / month / gantt).
+   * Luật "làm trước - làm sau", KPI và các luồng khác vẫn dùng `events`
+   * gốc để không đổi logic.
+   */
+  const visibleEvents = useMemo(
+    () => filterEventsBySlotStatus(events, slotStatusFilter),
+    [events, slotStatusFilter],
+  );
+
   /* ===========================================================
    * Luật "làm trước - làm sau"
    * ===========================================================
@@ -2022,7 +2243,7 @@ export function SchedulePage() {
     const dayCount = 7;
     return Array.from({ length: dayCount }).map((_, i) => {
       const date = addDays(range.start, i);
-      const dayEvents = events.filter((ev) => {
+      const dayEvents = visibleEvents.filter((ev) => {
         if (ev.isAllDay) return isSameDay(ev.start, date);
         // Timed event: có trong ngày này nếu bắt đầu ngày này, HOẶC đang kéo
         // dài qua ngày này (start < day < end).
@@ -2080,14 +2301,14 @@ export function SchedulePage() {
         rest: isRest && dayEvents.length === 0,
       };
     });
-  }, [events, range]);
+  }, [visibleEvents, range]);
 
   /* Month grid: 6 weeks */
   const monthGrid = useMemo<DayPlan[]>(() => {
     const gridStart = startOfWeek(startOfMonth(anchor));
     return Array.from({ length: 42 }).map((_, i) => {
       const date = addDays(gridStart, i);
-      const dayEvents = events.filter((ev) => {
+      const dayEvents = visibleEvents.filter((ev) => {
         if (ev.isAllDay) return isSameDay(ev.start, date);
         return isSameDay(ev.start, date);
       });
@@ -2114,7 +2335,7 @@ export function SchedulePage() {
         rest: date.getMonth() !== anchor.getMonth(),
       };
     });
-  }, [events, anchor]);
+  }, [visibleEvents, anchor]);
 
   /**
    * Cuộn month grid tới ô "hôm nay" để user luôn nhìn thấy ngày hiện tại
@@ -2519,6 +2740,12 @@ export function SchedulePage() {
             bị ẩn — chúng chưa được implement thật (xem `visibleWeek`) nên
             chỉ gây nhiễu. `filter` vẫn giữ trong state để sẵn sàng bật lại.
           */}
+
+          {/* Thanh lọc trạng thái slot — nằm cùng hàng với tabs Week/Month/Gantt */}
+          <SlotStatusFilter
+            value={slotStatusFilter}
+            onChange={setSlotStatusFilter}
+          />
         </div>
 
         {/* Loading / Error */}
@@ -2869,10 +3096,14 @@ function WeekBoard({
       <div className="sch-tg__corner">
         <span className="material-symbols-outlined sch-icon-14">schedule</span>
         <span className="sch-tg__corner-text">
-          {String(axisStart).padStart(2, "0")}:00 – {String(axisEnd).padStart(2, "0")}:00
+          <span className="sch-tg__corner-line">
+            {String(axisStart).padStart(2, "0")}:00
+          </span>
+          <span className="sch-tg__corner-line sch-tg__corner-line--end">
+            – {String(axisEnd).padStart(2, "0")}:00
+          </span>
         </span>
       </div>
-
       {/* ---------- Header: tên ngày ---------- */}
       {daySegments.map(({ day: d }) => {
         const isToday = isSameDay(d.date, new Date());
@@ -3020,6 +3251,179 @@ function WeekBoard({
 }
 
 /* ===========================================================
+ * SlotStatusBadge — badge trạng thái slot dùng chung (CHỈ HIỂN THỊ).
+ * =========================================================== */
+function SlotStatusBadge({
+  status,
+  start,
+}: {
+  status: string | null | undefined;
+  start?: string | null;
+}) {
+  const vis = useMemo(
+    () => slotVisual(status, start ? new Date(start) : null),
+    [status, start],
+  );
+  if (vis.key === "unknown") return null;
+  return (
+    <span
+      className="sch-slot-badge"
+      data-slot={vis.key}
+      data-flag={vis.flag ?? undefined}
+    >
+      <span className="material-symbols-outlined sch-icon-12">{vis.icon}</span>
+      {vis.flag === "soon" ? "Soon" : vis.label}
+    </span>
+  );
+}
+
+/* ===========================================================
+ * SlotStatusFilter — nút bấm mở danh sách trạng thái (scroll xuống).
+ *
+ * Bấm vào 1 trạng thái → chỉ slot ở trạng thái đó hiện trên lịch, các
+ * slot khác bị ẩn. Bấm lại vào trạng thái đang chọn (hoặc chọn "All") →
+ * bỏ lọc, hiện tất cả.
+ *
+ * ⚠️ CHỈ ẩn/hiện — không đổi logic start/stop của slot nào.
+ * =========================================================== */
+function SlotStatusFilter({
+  value,
+  onChange,
+}: {
+  value: SlotFilterKey | null;
+  onChange: (v: SlotFilterKey | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  /* Đóng dropdown khi bấm ra ngoài hoặc nhấn Esc. */
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  /** Nhãn của lựa chọn hiện tại (trên nút bấm). */
+  const currentLabel =
+    value === null
+      ? "All"
+      : value === "soon"
+        ? "Soon (≤ 24h)"
+        : value === "overdue"
+          ? "Overdue"
+          : SLOT_VISUAL_LABELS[value];
+
+  /** Chấm màu của lựa chọn hiện tại (null = không có chấm). */
+  const currentDotAttr =
+    value === null
+      ? undefined
+      : value === "soon" || value === "overdue"
+        ? { "data-flag": value }
+        : { "data-slot": value };
+
+  const pick = (v: SlotFilterKey | null) => {
+    onChange(v);
+    setOpen(false);
+  };
+
+  /** 1 dòng trong danh sách. */
+  const renderRow = ({
+    label,
+    dot,
+    active,
+    onClick,
+    hint,
+  }: {
+    label: string;
+    dot?: Record<string, string>;
+    active: boolean;
+    onClick: () => void;
+    hint?: string;
+  }) => (
+    <button
+      type="button"
+      className={`sch-sfilter__opt${active ? " sch-sfilter__opt--on" : ""}`}
+      onClick={onClick}
+      role="menuitemradio"
+      aria-checked={active}
+    >
+      <span className="sch-sfilter__dot" {...(dot ?? {})} aria-hidden="true" />
+      <span className="sch-sfilter__opt-label">{label}</span>
+      {hint && <span className="sch-sfilter__opt-hint">{hint}</span>}
+      {active && (
+        <span className="material-symbols-outlined sch-icon-14 sch-sfilter__check">
+          check
+        </span>
+      )}
+    </button>
+  );
+
+  return (
+    <div className="sch-sfilter" ref={rootRef}>
+      <span className="sch-sfilter__title">Status</span>
+      <button
+        type="button"
+        className={`sch-sfilter__trigger${value !== null ? " sch-sfilter__trigger--on" : ""}`}
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <span className="sch-sfilter__dot" {...(currentDotAttr ?? {})} aria-hidden="true" />
+        {currentLabel}
+        <span className="material-symbols-outlined sch-icon-14 sch-sfilter__caret">
+          {open ? "expand_less" : "expand_more"}
+        </span>
+      </button>
+
+      {open && (
+        <div className="sch-sfilter__menu" role="menu">
+          {renderRow({
+            label: "All",
+            active: value === null,
+            onClick: () => pick(null),
+            hint: "Every slot",
+          })}
+          {SLOT_FILTER_ORDER.map((key) =>
+            renderRow({
+              label: SLOT_VISUAL_LABELS[key],
+              dot: { "data-slot": key },
+              active: value === key,
+              onClick: () => pick(key),
+            }),
+          )}
+          {renderRow({
+            label: "Soon (≤ 24h)",
+            dot: { "data-flag": "soon" },
+            active: value === "soon",
+            onClick: () => pick("soon"),
+            hint: "Starting soon",
+          })}
+          {renderRow({
+            label: "Overdue",
+            dot: { "data-flag": "overdue" },
+            active: value === "overdue",
+            onClick: () => pick("overdue"),
+            hint: "Past start, not done",
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ===========================================================
  * TimeBlock — 1 khối giờ trên lưới (task hoặc subtask).
  * =========================================================== */
 function TimeBlock({
@@ -3042,6 +3446,51 @@ function TimeBlock({
   })();
 
   const isGroupSlot = ev.source === "slot" && !!ev.scheduleSlotId && !!ev.groupTaskId;
+
+  /**
+   * ===========================================================
+   * Lớp hiển thị của slot (màu / badge) — CHỈ HIỂN THỊ
+   * ===========================================================
+   *
+   * ⚠️ Không ảnh hưởng logic: không quyết định Start/Stop, không quyết
+   * định trạng thái. Chỉ tính để tô màu + gắn badge.
+   *
+   * Với card gộp nhiều slot, ta lấy slot ĐẦU TIÊN thuộc đúng đoạn giờ này
+   * (`seg.blocks`) — vì `ev.slotStatus` của event gộp chỉ là slot đầu của
+   * cả event (có thể nằm ở đoạn khác).
+   *
+   * ⚠️ Slot con phải dùng `slotStatusOfChild()`: `slotStatusOf()` ưu tiên
+   * `slotStatus` của event gộp (= slot ĐẦU TIÊN) → mọi khối đều bị gắn
+   * cùng 1 trạng thái, kể cả khối đã `Done` vẫn hiện badge "Approved".
+   */
+  const vis = useMemo(() => {
+    // Khối KHÔNG có slot con (event đơn lẻ) → status của chính event.
+    if (seg.blocks.length === 0) {
+      return slotVisual(slotStatusOf(ev), seg.start);
+    }
+    /*
+     * Khối có N slot con → lấy trạng thái ĐẠI DIỆN trong khối này.
+     *
+     * ⚠️ Không lấy "slot đầu tiên": nếu khối gộp cả slot `Done` (13:00) và
+     * slot `InProgress` (15:30) thì badge phải là "In progress" (xem
+     * `slotStatusPriority`), không phải "Completed".
+     */
+    let best: { status: string; r: number } | null = null;
+    for (const b of seg.blocks) {
+      const s = slotStatusOfChild(b);
+      if (!s) continue;
+      const r = slotStatusPriority(s);
+      if (!best || r < best.r) best = { status: s, r };
+    }
+    if (!best) {
+      const rep =
+        seg.blocks.find((b) => !!b.scheduleSlotId) ??
+        seg.blocks[0] ??
+        ev;
+      return slotVisual(slotStatusOfChild(rep), seg.start);
+    }
+    return slotVisual(best.status, seg.start);
+  }, [seg.blocks, seg.start, ev]);
 
   /**
    * Id của slot thuộc ĐÚNG khối giờ này.
@@ -3208,7 +3657,7 @@ function TimeBlock({
 
   const body = (
     <>
-      <span className="sch-tg__block-accent" data-tone={dotFor(ev)} aria-hidden="true" />
+      <span className="sch-tg__block-accent" data-tone={dotFor(ev)} data-slot={vis.key} aria-hidden="true" />
       <span className="sch-tg__block-time">
         <span className="sch-tg__block-time-start">{timeStart}</span>
         {showTimeEnd && (
@@ -3237,6 +3686,16 @@ function TimeBlock({
                 <span className="sch-tg__block-sub-title">{r.title}</span>
               </span>
             ))}
+          </span>
+        )}
+
+        {/* Badge trạng thái slot — LUÔN hiện (kể cả card thấp) */}
+        {vis.key !== "unknown" && (
+          <span className="sch-tg__block-badge" data-slot={vis.key} data-flag={vis.flag ?? undefined}>
+            <span className="material-symbols-outlined sch-icon-12">{vis.icon}</span>
+            <span className="sch-tg__block-badge-label">
+              {vis.flag === "soon" ? "Soon" : vis.label}
+            </span>
           </span>
         )}
 
@@ -3287,6 +3746,8 @@ function TimeBlock({
       style={boxStyle}
       onClick={() => onClick(focusSlotId, focusSubTaskIds)}
       data-tone={dotFor(ev)}
+      data-slot={vis.key}
+      data-flag={vis.flag ?? undefined}
       title={`${taskName}${subName ? ` · ${subName}` : ""} · ${fmtTime(seg.start)} – ${fmtTime(seg.end)}`}
     >
       {body}
@@ -3529,6 +3990,8 @@ function GanttView({
       <div className="sch-gantt__rows">
         {allEvents.map((ev) => {
           const dayIdx = days.findIndex((d) => isSameDay(d.date, ev.start));
+          /** Lớp hiển thị của slot (chỉ hiển thị). */
+          const gVis = slotVisual(representativeSlotStatus(ev), ev.start);
           const colStart = Math.max(0, dayIdx);
           const span = ev.isAllDay
             ? Math.max(1, Math.ceil((ev.end.getTime() - ev.start.getTime()) / 86_400_000))
@@ -3544,7 +4007,7 @@ function GanttView({
           return (
             <div key={ev.id} className="sch-gantt__row">
               <div className="sch-gantt__col sch-gantt__col--name">
-                <span className={`sch-gantt__dot sch-tone--${dotFor(ev)}`} />
+                <span className={`sch-gantt__dot sch-tone--${dotFor(ev)}`} data-slot={gVis.key} />
                 <span className="sch-gantt__title">{ev.title}</span>
                 <span className="sch-gantt__meta">
                   {ev.groupTaskId ? (ev.groupName ?? "Group work") : sourceLabel(ev.source)}
@@ -3554,6 +4017,8 @@ function GanttView({
                 <button
                   type="button"
                   className={`sch-gantt__bar sch-tone--${dotFor(ev)}`}
+                  data-slot={gVis.key}
+                  data-flag={gVis.flag ?? undefined}
                   style={{
                     gridColumn: `${colStart + 1} / span ${Math.min(span, days.length - colStart)}`,
                   }}
@@ -3564,6 +4029,14 @@ function GanttView({
                     {ev.source === "milestone" ? "flag" : ev.isAllDay ? "event" : "schedule"}
                   </span>
                   <span className="sch-gantt__bar-text">{ev.title}</span>
+                  {gVis.key !== "unknown" && (
+                    <span className="sch-gantt__bar-status" data-slot={gVis.key} data-flag={gVis.flag ?? undefined}>
+                      <span className="material-symbols-outlined sch-icon-12">{gVis.icon}</span>
+                      <span className="sch-gantt__bar-status-label">
+                        {gVis.flag === "soon" ? "Soon" : gVis.label}
+                      </span>
+                    </span>
+                  )}
                 </button>
                 {/* Project start marker */}
                 {startCol >= 0 && startCol < days.length && (
@@ -3628,15 +4101,23 @@ function EventChip({
   const isGroupSlot =
     ev.source === "slot" && !!ev.scheduleSlotId && !!ev.groupTaskId;
 
+  /** Lớp hiển thị của slot (chỉ hiển thị — không ảnh hưởng logic). */
+  const vis = useMemo(
+    () => slotVisual(representativeSlotStatus(ev), ev.start),
+    [ev],
+  );
+
   const chip = (
     <button
       type="button"
       className={`sch-chip-event${compact ? " sch-chip-event--compact" : ""}${isDone ? " sch-chip-event--done" : ""}`}
       onClick={onClick}
       data-tone={dotFor(ev)}
+      data-slot={vis.key}
+      data-flag={vis.flag ?? undefined}
       title={[ev.task?.title, ev.title].filter(Boolean).join(" · ")}
     >
-      <span className="sch-chip-event__dot" data-tone={dotFor(ev)} />
+      <span className="sch-chip-event__dot" data-tone={dotFor(ev)} data-slot={vis.key} />
       <div className="sch-chip-event__body">
         {/*
           Ô là 1 subtask cụ thể → hiện tên TASK ở dòng nhỏ phía trên, tên
@@ -3658,6 +4139,18 @@ function EventChip({
           </span>
         )}
       </div>
+      {vis.key !== "unknown" && (
+        <span
+          className={`sch-chip-event__status${compact ? " sch-chip-event__status--compact" : ""}`}
+          data-slot={vis.key}
+          data-flag={vis.flag ?? undefined}
+        >
+          <span className="material-symbols-outlined sch-icon-12">{vis.icon}</span>
+          <span className="sch-chip-event__status-label">
+            {vis.flag === "soon" ? "Soon" : vis.label}
+          </span>
+        </span>
+      )}
       {compact && (
         <span className="sch-chip-event__time">{fmtTime(ev.start)}</span>
       )}
@@ -4034,6 +4527,12 @@ function CellPopover({
                             {" – "}
                             {new Date(sl.endTime).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
                           </span>
+                          {/*
+                            Badge trạng thái slot — CHỈ HIỂN THỊ.
+                            Màu/nhãn lấy từ `slotVisual()` (dùng chung với
+                            card timeline & chip tuần/tháng).
+                          */}
+                          <SlotStatusBadge status={sl.status} start={sl.startTime} />
                           {sl.explanation && (
                             <em className="sch-cell-popover__task-parent">{sl.explanation}</em>
                           )}
@@ -4222,8 +4721,17 @@ function EventDetailModal({
     event.projectName ??
     (event.projectId ? projectsById?.[event.projectId]?.name ?? null : null);
 
-  /** Task đã gộp nhiều event con (slot/subtask) → hiển thị dạng task view. */
-  const isAggregate = !!event.aggregatedEvents && event.aggregatedEvents.length > 1;
+  /**
+   * Task đã gộp event con (slot/subtask) → hiển thị dạng task view.
+   *
+   * ⚠️ Khi bộ lọc trạng thái slot đang BẬT, event gộp bị TÁCH thành 1 event
+   * cho mỗi slot con khớp lọc (`splitAggregatedEvent`) → `aggregatedEvents`
+   * chỉ còn ĐÚNG 1 phần tử. Ta vẫn phải coi đó là "aggregate" để modal dựng
+   * danh sách khối từ event con (đúng slot người dùng vừa bấm) thay vì rơi
+   * về fallback "toàn bộ subtask của task" → nếu không, modal sẽ hiện sai
+   * danh sách subtask khi đang lọc trạng thái (khác hẳn lúc bộ lọc = "All").
+   */
+  const isAggregate = !!event.aggregatedEvents && event.aggregatedEvents.length > 0;
   /**
    * Task view: click vào 1 task → modal liệt kê các subtask.
    * Nguồn 1: các event con đã gộp (đúng thứ trên lịch đang hiện).

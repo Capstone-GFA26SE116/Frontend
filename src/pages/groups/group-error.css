@@ -13,7 +13,11 @@
 .gerr-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  /*
+   * Cao hơn `.mtoast-layer` (9999) → hộp thoại lỗi luôn nằm TRÊN toast,
+   * tránh toast đè lên nội dung lỗi khi cả 2 hiện cùng lúc.
+   */
+  z-index: 10001;
   display: flex;
   align-items: center;
   justify-content: center;

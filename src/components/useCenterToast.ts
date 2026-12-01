@@ -42,9 +42,15 @@ export function useCenterToast(): [ToastItem[], ToastApi] {
     (kind: ToastKind, title: string, detail?: string) => {
       const id = ++seq.current;
       setToasts((prev) => [...prev, { id, kind, title, detail }]);
+      /*
+       * Thời gian tự ẩn:
+       *  - `error` → 8s (lỗi cần đọc kỹ, không nên biến mất sau 3 giây).
+       *  - `success` / `info` → 3.2s.
+       */
+      const ttl = kind === "error" ? 8000 : 3200;
       const timer = window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3200);
+      }, ttl);
       timers.current.push(timer);
     },
     []

@@ -908,6 +908,15 @@
   background: var(--pl-error-soft);
   color: var(--pl-error);
 }
+/* Nút Edit / Schedule: hover màu chủ đạo (không phải màu xoá). */
+.plan-task-action--edit:hover {
+  background: var(--pl-primary-soft);
+  color: var(--pl-primary);
+}
+.plan-task-action--schedule:hover {
+  background: var(--pl-sky-soft);
+  color: var(--pl-sky);
+}
 .plan-task-action .material-symbols-outlined { font-size: 18px; }
 .plan-task-action--sm { width: 28px; height: 28px; }
 .plan-task-action--sm .material-symbols-outlined { font-size: 16px; }
@@ -1121,6 +1130,101 @@
   animation: plan-modal-in 220ms var(--pl-ease) both;
 }
 .plan-modal--sm { max-width: 26rem; }
+
+/* ===========================================================
+ * Modal rộng (2 cột) — dùng cho form nhiều field như Create task
+ * =========================================================== */
+.plan-modal--wide {
+  max-width: 54rem;
+  padding: 0;
+  gap: 0;
+  /* Giữ scroll ở chính modal → dropdown domain (absolute) không bị cắt. */
+  overflow-y: auto;
+}
+
+.plan-form.plan-form--split {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Hàng hai cột song song. */
+.plan-form__row {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+@media (min-width: 720px) {
+  .plan-form__row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+.plan-form__col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px 24px;
+  min-width: 0;
+}
+
+@media (min-width: 720px) {
+  /* Cột phải có viền trái ngăn cách hai vùng. */
+  .plan-form__col + .plan-form__col {
+    border-left: 1px solid var(--pl-line);
+    background: rgba(148, 163, 184, 0.03);
+  }
+}
+
+/* Tiêu đề nhóm field (Details / Scheduling). */
+.plan-form__legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--pl-mono);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--pl-text-3);
+  text-transform: uppercase;
+  letter-spacing: var(--pl-eyebrow-track);
+  margin-bottom: -2px;
+}
+.plan-form__legend::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--pl-line);
+}
+
+.plan-modal--wide .plan-modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 20px 24px 16px;
+  background: var(--pl-low);
+  border-bottom: 1px solid var(--pl-line);
+}
+
+.plan-modal--wide .plan-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: auto;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--pl-line);
+  background: var(--pl-low);
+}
+
+.plan-modal--wide .plan-form-error {
+  margin: 0 24px 16px;
+}
+
+.plan-modal--wide .plan-milestone-required {
+  margin: 0 24px 16px;
+}
+
 @keyframes plan-modal-in {
   from { opacity: 0; transform: translateY(8px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1228,16 +1332,40 @@
 }
 .plan-form-error {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--pl-error-soft);
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 107, 107, 0.14) 0%,
+      rgba(255, 107, 107, 0.06) 100%
+    );
   border: 1px solid rgba(255, 107, 107, 0.3);
-  border-radius: var(--pl-r-sm);
-  color: var(--pl-error);
+  border-left: 3px solid rgba(255, 129, 129, 0.85);
+  border-radius: 10px;
+  color: #ffb3b3;
   font-size: 13px;
+  font-weight: 500;
+  line-height: 19px;
+  box-shadow: 0 4px 16px -8px rgba(255, 107, 107, 0.5);
+  animation: plan-form-error-in 180ms ease-out;
 }
-.plan-form-error .material-symbols-outlined { font-size: 18px; }
+.plan-form-error .material-symbols-outlined {
+  font-size: 18px;
+  flex-shrink: 0;
+  color: #ff8080;
+}
+@keyframes plan-form-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 .plan-form-actions {
   display: flex;
   align-items: center;

@@ -357,7 +357,12 @@
 }
 .aic-left__search-input {
   width: 100%;
-  padding: 8px 32px;
+  /*
+   * Padding-trái phải chừa chỗ cho ICON TÌM KIẾM (absolute, left: 22px,
+   * rộng ~17px → tới ~39px) và nút X (absolute, right: 20px).
+   * Không có padding-trái → chữ placeholder bị icon đè lên.
+   */
+  padding: 8px 32px 8px 38px;
   background: var(--aic-field);
   border: 1px solid var(--aic-hairline);
   border-radius: var(--aic-r-sm);
@@ -365,8 +370,15 @@
   font-size: 13px;
   outline: none;
     /* An nut "x" native cua trinh duyet (type=search) - da co nut xoa rieng */
-  appearance: none;
-  -webkit-appearance: none;
+    appearance: none;
+    -webkit-appearance: none;
+}
+/*
+ * Input trong `.aic-left__search` KHÔNG gắn class `aic-left__search-input`
+ * → vẫn cần chừa chỗ cho icon, nếu không chữ sẽ bị icon đè lên.
+ */
+.aic-left__search input {
+  padding-left: 38px;
 }
 .aic-left__search-input::-webkit-search-cancel-button,
 .aic-left__search-input::-webkit-search-decoration {
@@ -1651,6 +1663,32 @@
 .aic-node__editor-actions {
   display: flex;
   gap: 6px;
+}
+/* Lỗi validate thời gian (deadline quá khứ) trong inline editor. */
+.aic-node__editor-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: rgba(255, 107, 107, 0.1);
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-left: 2px solid rgba(255, 129, 129, 0.8);
+  color: #ffb3b3;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  animation: aic-editor-error-in 160ms ease-out;
+}
+@keyframes aic-editor-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Xac nhan xoa noi tuyen */

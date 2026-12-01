@@ -8,6 +8,8 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
+import { todayDateInputValue, validateNotPast } from "../../lib/date-validation";
+import { MIN_ESTIMATED_MINUTES, validateEstimatedMinutes } from "../../lib/minutes-validation";
 import {
   computeProgress,
   fmtDuration,
@@ -794,6 +796,8 @@ function InlineEditor({
   const [domainRequest, setDomainRequest] = useState(0);
   const [busy, setBusy] = useState(false);
   const submitted = useRef(false);
+  /** Lỗi validate thời gian (deadline quá khứ). */
+  const [dateError, setDateError] = useState<string | null>(null);
   const creatingTask = taskDeadline !== undefined;
   const showMinutes = needsMinutes || creatingTask;
 
@@ -810,6 +814,23 @@ function InlineEditor({
 
   async function save() {
     if (submitted.current || !title.trim() || (creatingTask && (!deadline || !domainId))) return;
+    // Deadline phải ở tương lai (không nhận ngày quá khứ).
+    if (creatingTask) {
+      const err = validateNotPast("Hạn hoàn thành", deadline);
+      if (err) {
+        setDateError(err);
+        return;
+      }
+    }
+    // Số phút tối thiểu 10 (xem `minutes-validation.ts`).
+    if (showMinutes) {
+      const minutesError = validateEstimatedMinutes("Thời lượng (phút)", minutes);
+      if (minutesError) {
+        setDateError(minutesError);
+        return;
+      }
+    }
+    setDateError(null);
     submitted.current = true;
     setBusy(true);
     try {
@@ -825,6 +846,7 @@ function InlineEditor({
     <form
       className="aic-node__editor"
       onSubmit={(event) => { event.preventDefault(); void save(); }}
+      noValidate
       onKeyDown={(event) => {
         if (event.key === "Escape" && !submitted.current) {
           event.preventDefault();
@@ -841,7 +863,7 @@ function InlineEditor({
         {showMinutes && (
           <label>
             Thời lượng (phút)
-            <input className="aic-node__input" type="number" min={1} max={2147483647} step={1}
+            <input className="aic-node__input" type="number" min={MIN_ESTIMATED_MINUTES} max={2147483647} step={1}
               value={minutes} required onChange={(event) => setMinutes(event.target.value)} />
           </label>
         )}
@@ -850,7 +872,11 @@ function InlineEditor({
             <label>
               Hạn hoàn thành
               <input className="aic-node__input" type="date" value={deadline} required
-                onChange={(event) => setDeadline(event.target.value)} />
+                min={todayDateInputValue()}
+                onChange={(event) => {
+                  setDeadline(event.target.value);
+                  setDateError(null);
+                }} />
             </label>
             <label>
               Lĩnh vực
@@ -871,6 +897,7 @@ function InlineEditor({
             {domains?.length === 0 && <span>Chưa có lĩnh vực để chọn.</span>}
           </>
         )}
+        {dateError && <span className="aic-node__editor-error">{dateError}</span>}
         <div className="aic-node__editor-actions">
           <button type="submit" className="aic-btn aic-btn--tiny aic-btn--primary"
             disabled={!title.trim() || (creatingTask && !domainId)}>

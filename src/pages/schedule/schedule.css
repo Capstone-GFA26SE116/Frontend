@@ -42,6 +42,27 @@
   --sch-error-c: #101010;
   --sch-error-soft: rgba(255, 107, 107, 0.1);
 
+  /* ---- Slot semantic (chỉ hiển thị, không ảnh hưởng logic) ---- */
+  --sch-slot-approved: #00d992;
+  --sch-slot-due: #f5a524;
+  --sch-slot-running: #00d992;
+  --sch-slot-done: #2fd6a1;
+  --sch-slot-missed: #ff6b6b;
+  --sch-slot-cancelled: #8b949e;
+  --sch-slot-skipped: #6e7681;
+  --sch-slot-proposed: #a78bfa;
+  --sch-slot-postponed: #8b8ba0;
+
+  --sch-slot-approved-soft: rgba(0, 217, 146, 0.1);
+  --sch-slot-due-soft: rgba(245, 165, 36, 0.1);
+  --sch-slot-running-soft: rgba(0, 217, 146, 0.08);
+  --sch-slot-done-soft: rgba(47, 214, 161, 0.06);
+  --sch-slot-missed-soft: rgba(255, 107, 107, 0.07);
+  --sch-slot-cancelled-soft: rgba(139, 148, 158, 0.05);
+  --sch-slot-skipped-soft: rgba(110, 118, 129, 0.06);
+  --sch-slot-proposed-soft: rgba(167, 139, 250, 0.07);
+  --sch-slot-postponed-soft: rgba(139, 139, 160, 0.06);
+
   /* ---- Shape ---- */
   --sch-r-xs: 4px;
   --sch-r-sm: 6px;                /* buttons / inputs */
@@ -425,11 +446,11 @@
 }
 @media (min-width: 1024px) {
   /*
-   * Grid 3 cột: điều hướng | tabs view | (ô trống).
+   * Grid 3 cột: điều hướng | tabs view | bộ lọc trạng thái.
    *
    * ⚠️ Bộ lọc nhanh (All items / Priority / ...) đã ẩn → nếu dùng
    * `space-between` thì tabs "Week / Month / Sprint & Gantt" bị đẩy sang
-   * hết bên phải. Grid cố định giữ tabs luôn ở GIỮA.
+   * hết bên phải. Grid cố định giữ tabs luôn ở GIỮA, bộ lọc ở cột 3.
    */
   .sch-timeline {
     display: grid;
@@ -896,7 +917,7 @@
  * =========================================================== */
 .sch-tg {
   display: grid;
-  grid-template-columns: 56px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
+  grid-template-columns: 72px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
   gap: 1px;
   background: var(--sch-line);
   border: 1px solid var(--sch-line);
@@ -905,7 +926,7 @@
   /* Chiều cao mỗi giờ = 48px */
   --sch-tg-hour-h: 48px;
   /* 7 cột → mỗi cột tối thiểu 200px để block giờ đọc được */
-  min-width: calc(56px + var(--sch-tg-cols, 7) * 200px);
+  min-width: calc(72px + var(--sch-tg-cols, 7) * 200px);
 }
 
 /* ---------- Góc trên trái ---------- */
@@ -914,20 +935,30 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 8px 4px;
+  gap: 4px;
+  padding: 10px 6px;
   background: var(--sch-low);
   color: var(--sch-text-3);
 }
-.sch-tg__corner .sch-icon-14 { font-size: 15px !important; }
+.sch-tg__corner .sch-icon-14 { font-size: 17px !important; }
 .sch-tg__corner-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   font-family: var(--sch-mono);
-  font-size: 9px;
-  line-height: 12px;
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
   letter-spacing: -0.2px;
   text-align: center;
+  color: var(--sch-text-2);
+}
+.sch-tg__corner-line {
+  display: block;
   white-space: nowrap;
 }
+.sch-tg__corner-line--end { color: var(--sch-text-3); }
 
 /* ---------- Header ngày ---------- */
 .sch-tg__head {
@@ -1203,11 +1234,253 @@
   background: var(--sch-high);
   border-color: var(--sch-bright);
 }
+
+/* Hover đè lên nền trạng thái (đặt sau để thắng rule data-slot) */
+.sch-tg__block[data-slot]:hover,
+.sch-tg__block[data-flag]:hover {
+  background: var(--sch-high);
+  border-color: var(--sch-primary);
+}
 .sch-tg__block:focus-visible {
   outline: 2px solid var(--sch-primary);
   outline-offset: 1px;
 }
 .sch-tg__block--done { opacity: 0.55; }
+
+/* ===========================================================
+ * Trạng thái SLOT trên card timeline — chỉ hiển thị
+ * ===========================================================
+ *
+ * Nguồn sự thật: `slotVisual()` trong `src/pages/schedule/slot-visual.ts`
+ * → gắn vào `data-slot` (trạng thái) + `data-flag` (lớp thời gian).
+ *
+ * Nguyên tắc phân biệt:
+ *   • Trạng thái → màu + kiểu viền (solid / dashed) + nền.
+ *   • Lớp thời gian (`soon`) → viền đứt + badge "in Xh".
+ *   • Không dựa mỗi màu: mỗi trạng thái đều có icon riêng ở badge.
+ */
+.sch-tg__block[data-slot="approved"] {
+  background: var(--sch-slot-approved-soft);
+  border-color: rgba(0, 217, 146, 0.28);
+}
+.sch-tg__block[data-slot="approved"] .sch-tg__block-accent {
+  background: var(--sch-slot-approved);
+  width: 3px;
+}
+
+.sch-tg__block[data-slot="due"] {
+  background: var(--sch-slot-due-soft);
+  border-color: rgba(245, 165, 36, 0.35);
+}
+.sch-tg__block[data-slot="due"] .sch-tg__block-accent {
+  background: var(--sch-slot-due);
+  width: 3px;
+}
+
+.sch-tg__block[data-slot="running"] {
+  background: var(--sch-slot-running-soft);
+  border-color: rgba(0, 217, 146, 0.45);
+  box-shadow: 0 0 16px rgba(0, 217, 146, 0.14);
+}
+.sch-tg__block[data-slot="running"] .sch-tg__block-accent {
+  background: var(--sch-slot-running);
+  width: 3px;
+  animation: sch-slot-pulse 1.8s ease-in-out infinite;
+}
+
+.sch-tg__block[data-slot="done"] {
+  background: var(--sch-slot-done-soft);
+  border-color: rgba(47, 214, 161, 0.25);
+}
+/*
+ * Mờ đi (giống task đã xong) — nhưng tránh nhân opacity 2 lần khi card vừa
+ * có class `--done` (task Done) vừa là slot Done.
+ */
+.sch-tg__block[data-slot="done"]:not(.sch-tg__block--done) {
+  opacity: 0.7;
+}
+.sch-tg__block[data-slot="done"] .sch-tg__block-accent {
+  background: var(--sch-slot-done);
+}
+.sch-tg__block[data-slot="done"] .sch-tg__block-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--sch-text-3);
+}
+
+.sch-tg__block[data-slot="missed"] {
+  background: var(--sch-slot-missed-soft);
+  border-color: rgba(255, 107, 107, 0.5);
+  border-style: dashed;
+}
+.sch-tg__block[data-slot="missed"] .sch-tg__block-accent {
+  background: var(--sch-slot-missed);
+  width: 3px;
+}
+
+.sch-tg__block[data-slot="cancelled"] {
+  background: var(--sch-slot-cancelled-soft);
+  border-color: rgba(139, 148, 158, 0.4);
+  border-style: dashed;
+  opacity: 0.5;
+}
+.sch-tg__block[data-slot="cancelled"] .sch-tg__block-accent {
+  background: var(--sch-slot-cancelled);
+}
+.sch-tg__block[data-slot="cancelled"] .sch-tg__block-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--sch-text-3);
+}
+
+.sch-tg__block[data-slot="skipped"] {
+  background: var(--sch-slot-skipped-soft);
+  border-color: rgba(110, 118, 129, 0.32);
+  opacity: 0.55;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(139, 148, 158, 0.1) 0 4px,
+    transparent 4px 8px
+  );
+}
+.sch-tg__block[data-slot="skipped"] .sch-tg__block-accent {
+  background: var(--sch-slot-skipped);
+}
+
+.sch-tg__block[data-slot="proposed"] {
+  background: var(--sch-slot-proposed-soft);
+  border-color: rgba(167, 139, 250, 0.35);
+  border-style: dashed;
+}
+.sch-tg__block[data-slot="proposed"] .sch-tg__block-accent {
+  background: var(--sch-slot-proposed);
+}
+
+.sch-tg__block[data-slot="postponed"] {
+  background: var(--sch-slot-postponed-soft);
+  border-color: rgba(139, 139, 160, 0.35);
+  border-style: dashed;
+}
+.sch-tg__block[data-slot="postponed"] .sch-tg__block-accent {
+  background: var(--sch-slot-postponed);
+}
+
+/*
+ * Lớp thời gian: SẮP TỚI (≤ 24h) — viền đứt để nổi bật mà không cần
+ * thêm màu mới.
+ */
+.sch-tg__block[data-flag="soon"] {
+  border-style: dashed;
+  border-color: rgba(245, 165, 36, 0.55);
+}
+.sch-tg__block[data-flag="soon"] .sch-tg__block-accent {
+  background: var(--sch-slot-due);
+  width: 3px;
+}
+
+.sch-tg__block[data-flag="overdue"] {
+  border-style: dashed;
+  border-color: rgba(255, 107, 107, 0.5);
+}
+.sch-tg__block[data-flag="overdue"] .sch-tg__block-accent {
+  background: var(--sch-slot-missed);
+  width: 3px;
+}
+
+@keyframes sch-slot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+/*
+ * Badge trạng thái trên card timeline.
+ *
+ * Chỉ hiện khi card đủ cao (>= 46px) — cùng điều kiện với tên subtask
+ * (`showSub` trong `TimeBlock`).
+ */
+.sch-tg__block-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  align-self: flex-start;
+  padding: 0 6px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sch-tg__block-badge .sch-icon-12 { font-size: 11px !important; }
+.sch-tg__block-badge[data-slot="approved"] {
+  border-color: rgba(0, 217, 146, 0.4);
+  color: var(--sch-slot-approved);
+}
+.sch-tg__block-badge[data-slot="due"] {
+  border-color: rgba(245, 165, 36, 0.45);
+  color: var(--sch-slot-due);
+}
+.sch-tg__block-badge[data-slot="running"] {
+  border-color: rgba(0, 217, 146, 0.5);
+  color: var(--sch-slot-running);
+}
+.sch-tg__block-badge[data-slot="done"] {
+  border-color: rgba(47, 214, 161, 0.4);
+  color: var(--sch-slot-done);
+}
+.sch-tg__block-badge[data-slot="missed"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  color: var(--sch-slot-missed);
+}
+.sch-tg__block-badge[data-slot="cancelled"] {
+  border-color: rgba(139, 148, 158, 0.45);
+  color: var(--sch-slot-cancelled);
+}
+.sch-tg__block-badge[data-slot="skipped"] {
+  border-color: rgba(110, 118, 129, 0.45);
+  color: var(--sch-slot-skipped);
+}
+.sch-tg__block-badge[data-slot="proposed"] {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: var(--sch-slot-proposed);
+}
+.sch-tg__block-badge[data-slot="postponed"] {
+  border-color: rgba(139, 139, 160, 0.45);
+  color: var(--sch-slot-postponed);
+}
+.sch-tg__block-badge[data-slot="unknown"] {
+  color: var(--sch-text-3);
+}
+
+/* Badge "sắp tới" — dùng chung tone hổ phách */
+.sch-tg__block-badge[data-flag="soon"] {
+  border-color: rgba(245, 165, 36, 0.55);
+  color: var(--sch-slot-due);
+}
+
+/*
+ * Card rất ngắn → badge chỉ còn ICON (nhãn bị cắt để tránh đè tên task).
+ * Trạng thái vẫn nhận diện được qua màu + icon.
+ */
+.sch-tg__block[data-compact="tight"] .sch-tg__block-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  padding: 0 2px;
+  border-radius: var(--sch-r-pill);
+  background: transparent;
+}
+.sch-tg__block[data-compact="tight"] .sch-tg__block-badge-label {
+  display: none;
+}
+.sch-tg__block[data-compact="tight"] .sch-tg__block-badge .sch-icon-12 {
+  font-size: 12px !important;
+}
 
 /*
  * ===========================================================
@@ -1259,6 +1532,8 @@
 }
 .sch-tg__block[data-compact="tight"] .sch-tg__block-body {
   justify-content: center;
+  /* Chừa chỗ cho badge icon ở góc phải dưới */
+  padding-right: 16px;
 }
 
 /* Dải accent 2px ở mép trái — tín hiệu duy nhất */
@@ -1379,7 +1654,7 @@
  * =========================================================== */
 @media (max-width: 1100px) {
   .sch-tg {
-    grid-template-columns: 48px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
+    grid-template-columns: 64px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
     --sch-tg-hour-h: 42px;
   }
   .sch-tg__block-title { font-size: 11px; }
@@ -1387,10 +1662,275 @@
 }
 @media (max-width: 768px) {
   .sch-tg {
-    grid-template-columns: 42px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
+    grid-template-columns: 44px repeat(var(--sch-tg-cols, 7), minmax(0, 1fr));
     --sch-tg-hour-h: 38px;
   }
   .sch-tg__corner-text { display: none; }
+}
+
+/*
+ * ⚠️ Legend slot cũ (`.sch-legend`) đã bị thay bằng bộ lọc
+ * `.sch-sfilter` (nút bấm + menu scroll xuống).
+ */
+/* ===========================================================
+ * Bộ lọc trạng thái slot — nút bấm + menu scroll xuống
+ * =========================================================== */
+.sch-sfilter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  /*
+   * Nằm cùng hàng với tabs Week / Month / Sprint & Gantt.
+   *
+   * Grid của `.sch-timeline` là `1fr auto 1fr`:
+   *   cột 1 = điều hướng, cột 2 = tabs (canh giữa), cột 3 = bộ lọc.
+   */
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+/* Dưới 1024px: `.sch-timeline` là flex column → bộ lọc nằm hàng riêng. */
+@media (max-width: 1023px) {
+  .sch-sfilter {
+    margin-top: 2px;
+    align-self: flex-start;
+  }
+}
+.sch-sfilter__title {
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: var(--sch-eyebrow-track);
+  text-transform: uppercase;
+  color: var(--sch-text-3);
+  flex-shrink: 0;
+}
+/* ---------- Nút bấm mở menu ---------- */
+.sch-sfilter__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 150px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--sch-r-sm);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-bg);
+  color: var(--sch-text-2);
+  font-family: var(--sch-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.sch-sfilter__trigger:hover {
+  border-color: var(--sch-primary);
+  color: var(--sch-text);
+}
+.sch-sfilter__trigger--on {
+  background: var(--sch-primary-soft);
+  border-color: var(--sch-primary);
+  color: var(--sch-primary);
+  font-weight: 600;
+}
+.sch-sfilter__caret {
+  margin-left: auto;
+  font-size: 16px !important;
+  opacity: 0.7;
+}
+
+/* ---------- Menu scroll xuống ---------- */
+.sch-sfilter__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  /* Canh mép phải với nút bấm (bộ lọc nằm ở cột 3 của grid). */
+  right: 0;
+  z-index: 40;
+  min-width: 210px;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border-radius: var(--sch-r-md);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sch-line) transparent;
+}
+.sch-sfilter__menu::-webkit-scrollbar {
+  width: 6px;
+}
+.sch-sfilter__menu::-webkit-scrollbar-thumb {
+  background: var(--sch-line);
+  border-radius: 9999px;
+}
+.sch-sfilter__menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sch-sfilter__opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: var(--sch-r-sm);
+  background: transparent;
+  color: var(--sch-text-2);
+  font-family: var(--sch-sans);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.sch-sfilter__opt:hover {
+  background: var(--sch-highest);
+  color: var(--sch-text);
+}
+.sch-sfilter__opt--on {
+  background: var(--sch-primary-soft);
+  color: var(--sch-primary);
+  font-weight: 600;
+}
+.sch-sfilter__opt-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sch-sfilter__opt-hint {
+  font-size: 10px;
+  color: var(--sch-text-3);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.sch-sfilter__check {
+  font-size: 15px !important;
+  flex-shrink: 0;
+}
+
+.sch-sfilter__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  border: 1px solid var(--sch-line);
+  background: var(--sch-low);
+  flex-shrink: 0;
+}
+.sch-sfilter__dot[data-slot="approved"] {
+  background: var(--sch-slot-approved-soft);
+  border-color: var(--sch-slot-approved);
+}
+.sch-sfilter__dot[data-slot="due"] {
+  background: var(--sch-slot-due-soft);
+  border-color: var(--sch-slot-due);
+}
+.sch-sfilter__dot[data-slot="running"] {
+  background: var(--sch-slot-running-soft);
+  border-color: var(--sch-slot-running);
+}
+.sch-sfilter__dot[data-slot="done"] {
+  background: var(--sch-slot-done-soft);
+  border-color: var(--sch-slot-done);
+}
+.sch-sfilter__dot[data-slot="missed"] {
+  background: var(--sch-slot-missed-soft);
+  border-color: var(--sch-slot-missed);
+}
+.sch-sfilter__dot[data-slot="cancelled"] {
+  background: var(--sch-slot-cancelled-soft);
+  border-color: var(--sch-slot-cancelled);
+}
+.sch-sfilter__dot[data-slot="skipped"] {
+  background: var(--sch-slot-skipped-soft);
+  border-color: var(--sch-slot-skipped);
+}
+.sch-sfilter__dot[data-slot="proposed"] {
+  background: var(--sch-slot-proposed-soft);
+  border-color: var(--sch-slot-proposed);
+}
+.sch-sfilter__dot[data-slot="postponed"] {
+  background: var(--sch-slot-postponed-soft);
+  border-color: var(--sch-slot-postponed);
+}
+.sch-sfilter__dot[data-flag="soon"] {
+  background: var(--sch-slot-due-soft);
+  border-color: var(--sch-slot-due);
+  border-style: dashed;
+}
+.sch-sfilter__dot[data-flag="overdue"] {
+  background: var(--sch-slot-missed-soft);
+  border-color: var(--sch-slot-missed);
+  border-style: dashed;
+}
+
+/* Badge trạng thái slot dùng chung (popover ô lịch) */
+.sch-slot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sch-slot-badge .sch-icon-12 { font-size: 11px !important; }
+.sch-slot-badge[data-slot="approved"] {
+  border-color: rgba(0, 217, 146, 0.4);
+  color: var(--sch-slot-approved);
+}
+.sch-slot-badge[data-slot="due"] {
+  border-color: rgba(245, 165, 36, 0.45);
+  color: var(--sch-slot-due);
+}
+.sch-slot-badge[data-slot="running"] {
+  border-color: rgba(0, 217, 146, 0.5);
+  color: var(--sch-slot-running);
+}
+.sch-slot-badge[data-slot="done"] {
+  border-color: rgba(47, 214, 161, 0.4);
+  color: var(--sch-slot-done);
+}
+.sch-slot-badge[data-slot="missed"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  color: var(--sch-slot-missed);
+}
+.sch-slot-badge[data-slot="cancelled"] {
+  border-color: rgba(139, 148, 158, 0.45);
+  color: var(--sch-slot-cancelled);
+}
+.sch-slot-badge[data-slot="skipped"] {
+  border-color: rgba(110, 118, 129, 0.45);
+  color: var(--sch-slot-skipped);
+}
+.sch-slot-badge[data-slot="proposed"] {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: var(--sch-slot-proposed);
+}
+.sch-slot-badge[data-slot="postponed"] {
+  border-color: rgba(139, 139, 160, 0.45);
+  color: var(--sch-slot-postponed);
+}
+.sch-slot-badge[data-flag="soon"] {
+  border-color: rgba(245, 165, 36, 0.55);
+  color: var(--sch-slot-due);
 }
 
 /* ===========================================================
@@ -1428,6 +1968,146 @@
   text-decoration-color: var(--sch-text-3);
 }
 
+/* ---- Trạng thái slot trên chip (tuần/tháng) — chỉ hiển thị ---- */
+.sch-chip-event[data-slot="approved"] {
+  background: var(--sch-slot-approved-soft);
+  border-color: rgba(0, 217, 146, 0.28);
+}
+.sch-chip-event[data-slot="due"] {
+  background: var(--sch-slot-due-soft);
+  border-color: rgba(245, 165, 36, 0.35);
+}
+.sch-chip-event[data-slot="running"] {
+  background: var(--sch-slot-running-soft);
+  border-color: rgba(0, 217, 146, 0.45);
+  box-shadow: 0 0 14px rgba(0, 217, 146, 0.12);
+}
+.sch-chip-event[data-slot="done"] {
+  background: var(--sch-slot-done-soft);
+  border-color: rgba(47, 214, 161, 0.25);
+  opacity: 0.68;
+}
+.sch-chip-event[data-slot="done"] .sch-chip-event__title {
+  text-decoration: line-through;
+  text-decoration-color: var(--sch-text-3);
+}
+.sch-chip-event[data-slot="missed"] {
+  background: var(--sch-slot-missed-soft);
+  border-color: rgba(255, 107, 107, 0.5);
+  border-style: dashed;
+}
+.sch-chip-event[data-slot="cancelled"] {
+  background: var(--sch-slot-cancelled-soft);
+  border-color: rgba(139, 148, 158, 0.4);
+  border-style: dashed;
+  opacity: 0.5;
+}
+.sch-chip-event[data-slot="cancelled"] .sch-chip-event__title {
+  text-decoration: line-through;
+  text-decoration-color: var(--sch-text-3);
+}
+.sch-chip-event[data-slot="skipped"] {
+  background: var(--sch-slot-skipped-soft);
+  border-color: rgba(110, 118, 129, 0.32);
+  opacity: 0.55;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(139, 148, 158, 0.1) 0 4px,
+    transparent 4px 8px
+  );
+}
+.sch-chip-event[data-slot="proposed"] {
+  background: var(--sch-slot-proposed-soft);
+  border-color: rgba(167, 139, 250, 0.35);
+  border-style: dashed;
+}
+.sch-chip-event[data-slot="postponed"] {
+  background: var(--sch-slot-postponed-soft);
+  border-color: rgba(139, 139, 160, 0.35);
+  border-style: dashed;
+}
+
+/* Lớp thời gian: sắp tới (≤ 24h) */
+.sch-chip-event[data-flag="soon"] {
+  border-style: dashed;
+  border-color: rgba(245, 165, 36, 0.55);
+}
+.sch-chip-event[data-flag="overdue"] {
+  border-style: dashed;
+  border-color: rgba(255, 107, 107, 0.5);
+}
+
+/* Hover đè lên nền trạng thái (đặt sau để thắng rule data-slot) */
+.sch-chip-event[data-slot]:hover {
+  background: var(--sch-high);
+  border-color: var(--sch-primary);
+}
+
+/* Chip trạng thái nhỏ đi kèm event chip */
+.sch-chip-event__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sch-chip-event__status .sch-icon-12 { font-size: 11px !important; }
+/* Chip gọn (tuần/tháng): chỉ còn icon, nhãn bị cắt để tiết kiệm chỗ */
+.sch-chip-event__status--compact {
+  padding: 0 3px;
+}
+.sch-chip-event__status--compact .sch-chip-event__status-label {
+  display: none;
+}
+.sch-chip-event__status[data-slot="approved"] {
+  border-color: rgba(0, 217, 146, 0.4);
+  color: var(--sch-slot-approved);
+}
+.sch-chip-event__status[data-slot="due"] {
+  border-color: rgba(245, 165, 36, 0.45);
+  color: var(--sch-slot-due);
+}
+.sch-chip-event__status[data-slot="running"] {
+  border-color: rgba(0, 217, 146, 0.5);
+  color: var(--sch-slot-running);
+}
+.sch-chip-event__status[data-slot="done"] {
+  border-color: rgba(47, 214, 161, 0.4);
+  color: var(--sch-slot-done);
+}
+.sch-chip-event__status[data-slot="missed"] {
+  border-color: rgba(255, 107, 107, 0.5);
+  color: var(--sch-slot-missed);
+}
+.sch-chip-event__status[data-slot="cancelled"] {
+  border-color: rgba(139, 148, 158, 0.45);
+  color: var(--sch-slot-cancelled);
+}
+.sch-chip-event__status[data-slot="skipped"] {
+  border-color: rgba(110, 118, 129, 0.45);
+  color: var(--sch-slot-skipped);
+}
+.sch-chip-event__status[data-slot="proposed"] {
+  border-color: rgba(167, 139, 250, 0.45);
+  color: var(--sch-slot-proposed);
+}
+.sch-chip-event__status[data-slot="postponed"] {
+  border-color: rgba(139, 139, 160, 0.45);
+  color: var(--sch-slot-postponed);
+}
+.sch-chip-event__status[data-slot="unknown"] {
+  color: var(--sch-text-3);
+}
+
 /*
  * Wrapper cß╗ºa chip + n├║t Start/Stop.
  *
@@ -1450,6 +2130,19 @@
 .sch-chip-event__dot[data-tone="tertiary"] { background: var(--sch-text); }
 .sch-chip-event__dot[data-tone="error"] { background: var(--sch-error); }
 .sch-chip-event__dot[data-tone="muted"] { background: var(--sch-bright); }
+/* Dot theo trạng thái slot (màu đúng như card timeline) */
+.sch-chip-event__dot[data-slot="approved"] { background: var(--sch-slot-approved); }
+.sch-chip-event__dot[data-slot="due"] { background: var(--sch-slot-due); }
+.sch-chip-event__dot[data-slot="running"] {
+  background: var(--sch-slot-running);
+  box-shadow: 0 0 8px rgba(0, 217, 146, 0.5);
+}
+.sch-chip-event__dot[data-slot="done"] { background: var(--sch-slot-done); }
+.sch-chip-event__dot[data-slot="missed"] { background: var(--sch-slot-missed); }
+.sch-chip-event__dot[data-slot="cancelled"] { background: var(--sch-slot-cancelled); }
+.sch-chip-event__dot[data-slot="skipped"] { background: var(--sch-slot-skipped); }
+.sch-chip-event__dot[data-slot="proposed"] { background: var(--sch-slot-proposed); }
+.sch-chip-event__dot[data-slot="postponed"] { background: var(--sch-slot-postponed); }
 .sch-chip-event__body {
   display: flex;
   flex-direction: column;
@@ -1880,6 +2573,19 @@
 .sch-gantt__dot.sch-tone--tertiary { background: var(--sch-text); }
 .sch-gantt__dot.sch-tone--error { background: var(--sch-error); }
 .sch-gantt__dot.sch-tone--muted { background: var(--sch-bright); }
+/* Dot theo trạng thái slot */
+.sch-gantt__dot[data-slot="approved"] { background: var(--sch-slot-approved); }
+.sch-gantt__dot[data-slot="due"] { background: var(--sch-slot-due); }
+.sch-gantt__dot[data-slot="running"] {
+  background: var(--sch-slot-running);
+  box-shadow: 0 0 8px rgba(0, 217, 146, 0.5);
+}
+.sch-gantt__dot[data-slot="done"] { background: var(--sch-slot-done); }
+.sch-gantt__dot[data-slot="missed"] { background: var(--sch-slot-missed); }
+.sch-gantt__dot[data-slot="cancelled"] { background: var(--sch-slot-cancelled); }
+.sch-gantt__dot[data-slot="skipped"] { background: var(--sch-slot-skipped); }
+.sch-gantt__dot[data-slot="proposed"] { background: var(--sch-slot-proposed); }
+.sch-gantt__dot[data-slot="postponed"] { background: var(--sch-slot-postponed); }
 
 .sch-gantt__title {
   font-size: 14px;
@@ -1959,11 +2665,101 @@
   border-color: var(--sch-line);
   color: var(--sch-text-3);
 }
+
+/* Gantt bar theo trạng thái slot */
+.sch-gantt__bar[data-slot="approved"] {
+  background: var(--sch-slot-approved-soft);
+  border-color: rgba(0, 217, 146, 0.35);
+  color: var(--sch-slot-approved);
+}
+.sch-gantt__bar[data-slot="due"] {
+  background: var(--sch-slot-due-soft);
+  border-color: rgba(245, 165, 36, 0.4);
+  color: var(--sch-slot-due);
+}
+.sch-gantt__bar[data-slot="running"] {
+  background: var(--sch-slot-running-soft);
+  border-color: rgba(0, 217, 146, 0.5);
+  color: var(--sch-slot-running);
+}
+.sch-gantt__bar[data-slot="done"] {
+  background: var(--sch-slot-done-soft);
+  border-color: rgba(47, 214, 161, 0.3);
+  color: var(--sch-slot-done);
+}
+.sch-gantt__bar[data-slot="missed"] {
+  background: var(--sch-slot-missed-soft);
+  border-color: rgba(255, 107, 107, 0.5);
+  border-style: dashed;
+  color: var(--sch-slot-missed);
+}
+.sch-gantt__bar[data-slot="cancelled"] {
+  background: var(--sch-slot-cancelled-soft);
+  border-color: rgba(139, 148, 158, 0.4);
+  border-style: dashed;
+  color: var(--sch-slot-cancelled);
+  opacity: 0.6;
+}
+.sch-gantt__bar[data-slot="skipped"] {
+  background: var(--sch-slot-skipped-soft);
+  border-color: rgba(110, 118, 129, 0.4);
+  color: var(--sch-slot-skipped);
+  opacity: 0.65;
+}
+.sch-gantt__bar[data-slot="proposed"] {
+  background: var(--sch-slot-proposed-soft);
+  border-color: rgba(167, 139, 250, 0.4);
+  border-style: dashed;
+  color: var(--sch-slot-proposed);
+}
+.sch-gantt__bar[data-slot="postponed"] {
+  background: var(--sch-slot-postponed-soft);
+  border-color: rgba(139, 139, 160, 0.4);
+  border-style: dashed;
+  color: var(--sch-slot-postponed);
+}
+.sch-gantt__bar[data-flag="soon"] {
+  border-style: dashed;
+  border-color: rgba(245, 165, 36, 0.55);
+}
+.sch-gantt__bar[data-flag="overdue"] {
+  border-style: dashed;
+  border-color: rgba(255, 107, 107, 0.5);
+}
 .sch-gantt__bar-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Badge trạng thái slot trên thanh Gantt — chỉ hiển thị */
+.sch-gantt__bar-status {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: var(--sch-r-pill);
+  border: 1px solid var(--sch-line);
+  background: var(--sch-high);
+  font-family: var(--sch-mono);
+  font-size: 10px;
+  line-height: 15px;
+  font-weight: 500;
+  color: var(--sch-text-2);
+  white-space: nowrap;
+}
+.sch-gantt__bar-status .sch-icon-12 { font-size: 11px !important; }
+.sch-gantt__bar-status[data-slot="approved"] { color: var(--sch-slot-approved); }
+.sch-gantt__bar-status[data-slot="due"] { color: var(--sch-slot-due); }
+.sch-gantt__bar-status[data-slot="running"] { color: var(--sch-slot-running); }
+.sch-gantt__bar-status[data-slot="done"] { color: var(--sch-slot-done); }
+.sch-gantt__bar-status[data-slot="missed"] { color: var(--sch-slot-missed); }
+.sch-gantt__bar-status[data-slot="cancelled"] { color: var(--sch-slot-cancelled); }
+.sch-gantt__bar-status[data-slot="skipped"] { color: var(--sch-slot-skipped); }
+.sch-gantt__bar-status[data-slot="proposed"] { color: var(--sch-slot-proposed); }
+.sch-gantt__bar-status[data-slot="postponed"] { color: var(--sch-slot-postponed); }
 
 /* project start/end vertical markers */
 .sch-gantt__marker {

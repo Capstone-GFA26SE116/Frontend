@@ -67,7 +67,7 @@ export interface GroupAssigneeSuggestionsDto {
 export interface GroupAssigneeSuggestionsRequest {
   /** Loại công việc (Coding, Design…) để AI dùng đúng thói quen ước lượng. */
   domain_id?: string | null;
-  /** Ngôn ngữ của câu lý do: `vi` (mặc định) hoặc `en`. */
+  /** Ngôn ngữ của câu lý do: `en` (mặc định) hoặc `vi`. */
   language?: "vi" | "en";
 }
 
@@ -90,7 +90,7 @@ export async function getGroupAssigneeSuggestions(
       method: "POST",
       body: JSON.stringify({
         domain_id: body.domain_id ?? null,
-        language: body.language ?? "vi",
+        language: body.language ?? "en",
       }),
     },
   );
@@ -166,7 +166,7 @@ export async function getGroupSlotSuggestions(
     `/groups/tasks/${encodeURIComponent(groupTaskId)}/slot-suggestions`,
     {
       method: "POST",
-      body: JSON.stringify({ language: body.language ?? "vi" }),
+      body: JSON.stringify({ language: body.language ?? "en" }),
     },
   );
 }
@@ -296,7 +296,7 @@ export async function createGroupChat(
       method: "POST",
       body: JSON.stringify({
         title: body.title ?? null,
-        language: body.language ?? "vi",
+        language: body.language ?? "en",
       }),
     },
   );

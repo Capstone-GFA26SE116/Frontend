@@ -17,6 +17,7 @@ import type {
   GroupDraftSubTaskDto,
   GroupDraftTaskDto,
 } from "../../lib/group-ai-api";
+import { validateEstimatedMinutes } from "../../lib/minutes-validation";
 
 /* ===========================================================
  * Ngôn ngữ
@@ -28,11 +29,19 @@ export type GroupAiLanguage = "vi" | "en";
 /**
  * Ngôn ngữ lý do nên dùng.
  *
- * Mặc định `vi` (theo spec) — nhưng nếu giao diện đang hiển thị tiếng Anh
- * thì `en` hợp lý hơn. Ở đây giữ `vi` theo mặc định của BE, và cho phép
- * đổi qua tham số.
+ * Giao diện hiện tại hiển thị **tiếng Anh** → `en` hợp lý hơn.
+ * Cho phép đổi qua tham số nếu sau này cần tiếng Việt.
  */
-export const DEFAULT_GROUP_AI_LANGUAGE: GroupAiLanguage = "vi";
+export const DEFAULT_GROUP_AI_LANGUAGE: GroupAiLanguage = "en";
+
+/**
+ * Nhãn hiển thị cho dòng giải thích lý do của AI.
+ *
+ * ⚠️ Giao diện hiện tại dùng **tiếng Anh** → nhãn là "Reason".
+ * Nếu sau này thêm i18n, chỉ cần đổi giá trị này (hoặc đọc từ context
+ * ngôn ngữ) chứ không phải sửa ở 3 chỗ trong `group-ai-parts.tsx`.
+ */
+export const REASON_LABEL = "Reason";
 
 /* ===========================================================
  * Deadline
@@ -323,22 +332,44 @@ export function validateDraft(draft: EditableDraft): string[] {
   const problems: string[] = [];
   for (const ms of draft.milestones) {
     if (!ms.title.trim()) {
-      problems.push("Nhập tên cho cột mốc.");
+      problems.push("Enter a name for the milestone.");
     }
     if (!ms.deadline) {
-      problems.push(`Nhập hạn cho cột mốc “${ms.title || "chưa đặt tên"}”.`);
+      problems.push(
+        `Set a deadline for the milestone "${ms.title || "untitled"}".`,
+      );
     }
     if (ms.tasks.length === 0) {
-      problems.push(`Cột mốc “${ms.title}” cần ít nhất một việc.`);
+      problems.push(`The milestone "${ms.title}" needs at least one task.`);
     }
     for (const t of ms.tasks) {
       if (!t.title.trim()) {
-        problems.push("Nhập tên cho từng công việc.");
+        problems.push("Enter a title for every task.");
+      }
+      const taskMinutesError = validateEstimatedMinutes(
+        "Minutes",
+        t.estimatedMinutes,
+      );
+      if (taskMinutesError) {
+        problems.push(
+          `Task "${t.title || "untitled"}": ${taskMinutesError}`,
+        );
+      }
+      for (const s of t.subtasks) {
+        const subMinutesError = validateEstimatedMinutes(
+          "Minutes",
+          s.estimatedMinutes,
+        );
+        if (subMinutesError) {
+          problems.push(
+            `Subtask "${s.title || "untitled"}": ${subMinutesError}`,
+          );
+        }
       }
     }
   }
   if (draft.milestones.length === 0) {
-    problems.push("Chọn ít nhất một việc để lưu.");
+    problems.push("Pick at least one task to save.");
   }
   return problems;
 }

@@ -1,20 +1,18 @@
 /**
  * ===========================================================
- * Lập kế hoạch với AI — trang riêng cho Chat AI của nhóm
+ * Chat AI của nhóm — trang riêng `/groups/:groupId/ai`
  * ===========================================================
- * Route: /groups/:groupId/ai
  *
- * Layout 3 cột (giống Project AI Chat — `/projects/:id/execution`):
+ * Layout 3 cột FULL-SCREEN — GIỐNG HỆT Chat AI của dự án
+ * (`/projects/:projectId/chat`):
  *
- *   ┌──────────────┬──────────────────────┬───────────────────┐
- *   │ LỊCH SỬ CHAT │      KHUNG CHAT       │   BẢN NHÁP PLAN  │
- *   │  (trái)      │       (giữa)         │      (phải)      │
- *   └──────────────┴──────────────────────┴───────────────────┘
+ *   ┌──────────────┬────────────────────────┬──────────────┐
+ *   │ LỊCH SỬ CHAT │ KHUNG CHAT              │ BẢN NHÁP    │
+ *   │ (trái)       │ (giữa)                 │ + VIỆC NHÓM  │
+ *   └──────────────┴────────────────────────┴──────────────┘
  *
- * ⚠️ Vì sao tách ra trang riêng:
- * - Trong tab "Chat AI" cũ (GroupDetail), thẻ bản nháp nằm **trong** khung
- *   chat → dài → Leader phải cuộn mới thấy, dễ tưởng "AI không ra plan".
- * - Ở đây bản nháp nằm cột phải, **luôn hiện** ngay cạnh khung chat.
+ * Dùng lại toàn bộ class `.aic-*` của `copilot.css` → giao diện
+ * giống hệt màn chat AI của dự án (màu, bo góc, bong bóng, nút...).
  *
  * API (AI service — `VITE_AI_API_URL`), xem `GROUP_AI_FE.md` mục 2:
  *   GET  /groups/{groupId}/chats
@@ -26,8 +24,8 @@
  * Áp dụng bản nháp → gọi **Backend** (`group-api.ts`) tạo giai đoạn / việc /
  * việc con. AI không ghi vào bảng nhóm.
  *
- * Scope class prefix: `.gai-*` (dùng chung với `group-ai.css`).
- */
+ * Scope class prefix: `.gai-chat` (khung) + `.aic-*` (dùng chung).
+ * =========================================================== */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -70,16 +68,14 @@ import {
   type EditableTask,
 } from "./group-ai-logic";
 import {
+  GroupChatFrame,
+  GroupChatHistory,
   GroupDraftPanel,
-  GroupChatThread,
   type GroupDraftPanelHandle,
 } from "./group-ai-parts";
+import "../copilot/copilot.css";
 import "./group-ai.css";
-import "./group-ai-planner.css";
-import "./group-ai-planner-extra.css";
-
-/** Độ dài tối đa 1 tin nhắn (AI service trả 422 nếu vượt). */
-const MAX_MESSAGE_LENGTH = 4000;
+import "./group-ai-chat.css";
 
 type ApplyProgress = {
   draft: EditableDraft;
@@ -109,6 +105,10 @@ export function GroupAiPlannerPage() {
   const [messages, setMessages] = useState<GroupChatMessageDto[]>([]);
   const [loadingChats, setLoadingChats] = useState(true);
   const [loadingChat, setLoadingChat] = useState(false);
+  /** Guard chống gọi `loadChats` song song (StrictMode / remount). */
+  const loadingChatsRef = useRef(false);
+  /** Đã tự tạo chat khi nhóm chưa có cuộc trò chuyện nào → chống tạo trùng. */
+  const autoCreatedRef = useRef(false);
 
   /* ---------- Gửi tin ---------- */
   const [draftText, setDraftText] = useState("");
@@ -121,6 +121,11 @@ export function GroupAiPlannerPage() {
 
   /* ---------- Bản nháp ---------- */
   const [draftOverride, setDraftOverride] = useState<EditableDraft | null>(null);
+  /**
+   * `message_id` của bản nháp đã được "Apply" từ khung chat → mới hiện ở
+   * cột phải để chỉnh sửa. Trước đó cột phải chỉ hiện trạng thái rỗng.
+   */
+  const [revealedDraftId, setRevealedDraftId] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [busyConflict, setBusyConflict] = useState<{
@@ -137,7 +142,9 @@ export function GroupAiPlannerPage() {
   /** Thao tác thử lại cho lỗi tạm thời (502/503/429). */
   const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
 
-  const bodyRef = useRef<HTMLDivElement | null>(null);
+  /* ---------- Bố cục 3 cột (mobile) ---------- */
+  const [pane, setPane] = useState<"history" | "work" | null>(null);
+
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const sendRef = useRef<((mode: GroupChatMode) => Promise<void>) | null>(null);
   const skipChatLoad = useRef<string | null>(null);
@@ -200,9 +207,16 @@ export function GroupAiPlannerPage() {
 
   const loadChats = useCallback(async () => {
     if (!groupId) return;
+    /*
+     * ⚠️ Guard chống gọi song song: React StrictMode gọi effect 2 lần ở dev
+     * → dễ tạo trùng.
+     */
+    if (loadingChatsRef.current) return;
+    loadingChatsRef.current = true;
     setLoadingChats(true);
     const res = await listGroupChats(groupId);
     setLoadingChats(false);
+    loadingChatsRef.current = false;
     if (!res.ok) {
       reportError(res);
       return;
@@ -215,6 +229,41 @@ export function GroupAiPlannerPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadChats();
   }, [loadChats]);
+
+  /*
+   * ⚠️ Nhóm CHƯA có cuộc trò chuyện nào → TỰ TẠO 1 cuộc chat mới ngay,
+   * để user vào trang là chat đã sẵn sàng (không phải bấm "New chat").
+   *
+   * - Chỉ chạy khi đã nạp xong danh sách chat + nhóm KHÔNG archived.
+   * - `autoCreatedRef` chống tạo trùng (StrictMode gọi effect 2 lần).
+   */
+  useEffect(() => {
+    if (loadingChats || loadingGroup || !groupId) return;
+    if (group?.status === "Archived") return;
+    if (chats.length > 0) return;
+    if (autoCreatedRef.current) return;
+
+    autoCreatedRef.current = true;
+    creatingChat.current = true;
+    setCreating(true);
+    void (async () => {
+      try {
+        const created = await createGroupChat(groupId);
+        if (created.ok) {
+          setChats((prev) => [created.data, ...prev]);
+          skipChatLoad.current = created.data.conversation_id;
+          setActiveChatId(created.data.conversation_id);
+        } else {
+          reportError(created);
+          /* Cho phép thử lại ở lần render sau. */
+          autoCreatedRef.current = false;
+        }
+      } finally {
+        creatingChat.current = false;
+        setCreating(false);
+      }
+    })();
+  }, [chats.length, group?.status, groupId, loadingChats, loadingGroup, reportError]);
 
   const loadChat = useCallback(
     async (chatId: string) => {
@@ -258,6 +307,12 @@ export function GroupAiPlannerPage() {
       setEmptyPlan(false);
       setBusyConflict(null);
       setDraftOverride(saved?.draft ?? null);
+      /*
+       * Bản nháp đã lưu vào nhóm → mở sẵn ở cột phải để xem lại.
+       * Bản nháp chưa lưu → ẩn, người dùng bấm "Apply draft plan" trong
+       * khung chat mới mở ra.
+       */
+      setRevealedDraftId(draft?.message.is_applied ? draft.message.message_id : null);
     },
     [reportError],
   );
@@ -290,14 +345,46 @@ export function GroupAiPlannerPage() {
     );
   }, [latest]);
 
+  /**
+   * Bản nháp được "Apply" từ khung chat → chính là bản nháp đang mở ở cột
+   * phải để chỉnh sửa. Nếu không có thì dùng bản nháp mới nhất (fallback).
+   */
+  const revealedDraft = useMemo<EditableDraft | null>(() => {
+    if (!revealedDraftId) return null;
+    const msg = messages.find((m) => m.message_id === revealedDraftId);
+    if (!msg?.draft) return null;
+    return toEditableDraft(
+      msg.draft,
+      msg.is_applied === true,
+      msg.message_id,
+    );
+  }, [messages, revealedDraftId]);
+
   const editableDraft = useMemo<EditableDraft | null>(() => {
-    if (!derivedDraft) return null;
-    if (draftOverride && draftOverride.messageId === derivedDraft.messageId) {
+    const base = revealedDraft ?? derivedDraft;
+    if (!base) return null;
+    if (draftOverride && draftOverride.messageId === base.messageId) {
       return draftOverride;
     }
-    return derivedDraft;
-  }, [derivedDraft, draftOverride]);
+    return base;
+  }, [derivedDraft, draftOverride, revealedDraft]);
 
+  /**
+   * Bản nháp hiển thị ở cột phải.
+   *
+   * ⚠️ Chỉ hiện SAU khi người dùng bấm "Apply draft plan" trong khung chat —
+   * trước đó cột phải hiện trạng thái rỗng để người dùng tự quyết định
+   * khi nào mở bản nháp ra.
+   */
+  const panelDraft = useMemo<EditableDraft | null>(() => {
+    if (!editableDraft) return null;
+    if (revealedDraftId && editableDraft.messageId === revealedDraftId) {
+      return editableDraft;
+    }
+    /* Bản nháp đã lưu vào nhóm → vẫn cho xem lại. */
+    if (editableDraft.applied) return editableDraft;
+    return null;
+  }, [editableDraft, revealedDraftId]);
 
   /**
    * Brief gốc Leader đã gửi (tin `user` đầu tiên có nội dung).
@@ -310,17 +397,6 @@ export function GroupAiPlannerPage() {
     const userMsg = messages.find((m) => m.role === "user" && m.content?.trim());
     return userMsg?.content?.trim() ?? "";
   }, [messages]);
-
-  /** AI trả về nhưng KHÔNG sinh được bản nháp → cảnh báo + nút thử lại. */
-
-  /* ===========================================================
-   * Cuộn
-   * =========================================================== */
-
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, thinking, editableDraft]);
 
   /* ===========================================================
    * Tạo chat mới
@@ -347,6 +423,8 @@ export function GroupAiPlannerPage() {
       setEmptyPlan(false);
       setBusyConflict(null);
       setDraftOverride(null);
+      setRevealedDraftId(null);
+      setPane(null);
       window.setTimeout(() => composerRef.current?.focus(), 40);
     } finally {
       creatingChat.current = false;
@@ -354,9 +432,25 @@ export function GroupAiPlannerPage() {
     }
   }, [groupId, reportError]);
 
+  /** Mở 1 cuộc chat trong lịch sử (cột trái). */
+  const handleOpenChat = useCallback((chat: GroupConversationDto) => {
+    if (chatBusy.current || applyingRef.current) return;
+    if (chat.conversation_id === activeChatId) return;
+    setMessages([]);
+    setDraftText("");
+    setDraftOverride(null);
+    setProgress(null);
+    setEmptyPlan(false);
+    setBusyConflict(null);
+    setErrorView(null);
+    setRevealedDraftId(null);
+    setActiveChatId(chat.conversation_id);
+    setPane(null);
+  }, [activeChatId]);
+
   const handleSend = useCallback(
-    async (mode: GroupChatMode) => {
-      const text = draftText.trim();
+    async (mode: GroupChatMode, textOverride?: string) => {
+      const text = (textOverride ?? draftText).trim();
       if (chatBusy.current || creatingChat.current || applyingRef.current || loadingChat || loadingChats) return;
       if (mode === "discuss" && !text) return;
       if (mode === "plan" && (!activeChatId || !originalBrief || editableDraft?.applied || progress)) return;
@@ -383,7 +477,7 @@ export function GroupAiPlannerPage() {
 
         const result = await sendGroupChatMessage(chatId, {
           text: mode === "plan" && !text
-            ? "Tạo bản nháp dựa trên brief và các phản hồi đã trao đổi trong cuộc trò chuyện này."
+      ? "Create a draft from the brief and the answers given in this conversation."
             : text,
           mode,
         });
@@ -394,8 +488,17 @@ export function GroupAiPlannerPage() {
 
         const { user_message, ai_message } = result.data;
         setMessages((prev) => [...prev, user_message, ai_message]);
-        if (mode === "plan") setEmptyPlan(!(ai_message.draft?.milestones.length));
-        setDraftText("");
+        if (mode === "plan") {
+          setEmptyPlan(!(ai_message.draft?.milestones.length));
+          /* Bản nháp mới → ẩn bản nháp cũ khỏi cột phải cho tới khi bấm Apply. */
+          setRevealedDraftId(null);
+          setDraftOverride(null);
+        }
+        /*
+         * `textOverride` = yêu cầu hệ thống (VD "Create draft") → KHÔNG xoá
+         * nội dung người dùng đang gõ trong ô nhập.
+         */
+        if (textOverride === undefined) setDraftText("");
       } finally {
         chatBusy.current = false;
         setSending(false);
@@ -409,14 +512,52 @@ export function GroupAiPlannerPage() {
     sendRef.current = handleSend;
   }, [handleSend]);
 
+  /**
+   * Nút "Create draft" dưới câu trả lời của AI.
+   *
+   * Gửi yêu cầu `mode: "plan"` với câu lệnh ngầm để AI dựng lại cấu trúc
+   * milestone / task / subtask từ brief + các câu trả lời đã có trong chat.
+   */
+  const handleCreateDraft = useCallback(async () => {
+    if (!activeChatId || !originalBrief) return;
+    await handleSend(
+      "plan",
+      "Create a draft from the brief and the answers given in this conversation.",
+    );
+  }, [activeChatId, handleSend, originalBrief]);
+
+  /**
+   * Nút "Apply draft plan" dưới bản nháp trong khung chat.
+   *
+   * CHỈ mở bản nháp sang cột phải để người dùng chỉnh sửa — CHƯA lưu vào
+   * nhóm. Việc lưu thật vẫn do nút "Lưu N việc vào nhóm" ở cột phải.
+   */
+  const handleApplyInline = useCallback((messageId: string) => {
+    setRevealedDraftId(messageId);
+    /*
+     * Trên màn hình hẹp (<1180px) cột phải bị ẩn → phải bật pane "work"
+     * để người dùng thấy bản nháp vừa mở.
+     */
+    if (window.matchMedia("(max-width: 1180px)").matches) {
+      setPane("work");
+    } else {
+      setPane(null);
+    }
+    // Chờ render xong rồi mới cuộn tới bản nháp ở cột phải.
+    window.setTimeout(() => panelRef.current?.scrollToDraft(), 60);
+  }, []);
+
   /* ===========================================================
    * Sửa bản nháp
    * =========================================================== */
 
+  /** Bản gốc đang mở (bản nháp được Apply) — dùng làm nền khi sửa tay. */
+  const baseDraft = revealedDraft ?? derivedDraft;
+
   const patchMilestone = useCallback(
     (msKey: string, patch: Partial<EditableMilestone>) => {
       setDraftOverride((prev) => {
-        const base = prev?.messageId === derivedDraft?.messageId ? prev : derivedDraft;
+        const base = prev?.messageId === baseDraft?.messageId ? prev : baseDraft;
         if (!base) return prev;
         return {
           ...base,
@@ -426,7 +567,7 @@ export function GroupAiPlannerPage() {
         };
       });
     },
-    [derivedDraft],
+    [baseDraft],
   );
 
   const patchTask = useCallback(
@@ -435,7 +576,7 @@ export function GroupAiPlannerPage() {
         setBusyConflict(null);
       }
       setDraftOverride((prev) => {
-        const base = prev?.messageId === derivedDraft?.messageId ? prev : derivedDraft;
+        const base = prev?.messageId === baseDraft?.messageId ? prev : baseDraft;
         if (!base) return prev;
         return {
           ...base,
@@ -452,7 +593,7 @@ export function GroupAiPlannerPage() {
         };
       });
     },
-    [busyConflict, derivedDraft],
+    [baseDraft, busyConflict],
   );
 
   /** Khôi phục bản gốc của AI (bỏ các sửa tay). */
@@ -481,7 +622,7 @@ export function GroupAiPlannerPage() {
         )
       );
       if (invalidAssignee) {
-        setApplyError(`Hãy chọn người khác hoặc để trống người làm cho “${invalidAssignee.title}”.`);
+    setApplyError(`Pick someone else, or leave "${invalidAssignee.title}" unassigned.`);
         return;
       }
       if (problems.length) {
@@ -518,12 +659,12 @@ export function GroupAiPlannerPage() {
       try {
         const current = await getGroupChat(activeChatId);
         if (!current.ok) {
-          fail(current, "Chưa kiểm tra được trạng thái bản nháp. Hãy thử lưu lại.");
+          fail(current, "Could not verify the draft state. Try saving again.");
           return;
         }
         const currentDraft = findLatestDraft(current.data.messages);
         if (currentDraft?.message.message_id !== editableDraft.messageId) {
-          setApplyError("Bản nháp đã thay đổi. Hãy mở lại cuộc trò chuyện để xem bản mới nhất.");
+          setApplyError("The draft has changed. Reopen the conversation to see the latest version.");
           return;
         }
         if (currentDraft.message.is_applied || current.data.conversation.status === "applied") {
@@ -536,7 +677,7 @@ export function GroupAiPlannerPage() {
 
         const msRes = await listGroupMilestones(groupId);
         if (!msRes.ok) {
-          fail(msRes, "Chưa tải được cột mốc của nhóm. Hãy thử lưu lại.");
+          fail(msRes, "Could not load the group milestones. Try saving again.");
           return;
         }
         let nextOrder = msRes.data.reduce((max, ms) => Math.max(max, ms.orderIndex ?? 0), 0) + 1;
@@ -551,7 +692,7 @@ export function GroupAiPlannerPage() {
               dueDate: ms.deadline,
             });
             if (!result.ok) {
-              fail(result, `Chưa lưu được cột mốc “${ms.title}”.`);
+        fail(result, `Could not save the milestone "${ms.title}".`);
               return;
             }
             milestoneId = result.data.id;
@@ -577,7 +718,7 @@ export function GroupAiPlannerPage() {
                   setBusyConflict({ taskKey: task.key, milestoneKey: ms.key, title: task.title, assigneeId: task.assigneeId });
                   return;
                 }
-                fail(result, `Chưa lưu được việc “${task.title}”.`);
+        fail(result, `Could not save the task "${task.title}".`);
                 return;
               }
               taskId = result.data.id;
@@ -593,7 +734,7 @@ export function GroupAiPlannerPage() {
                 estimatedMinutes: subtask.estimatedMinutes,
               });
               if (!result.ok) {
-                fail(result, `Chưa lưu được việc con “${subtask.title}”. Những mục đã lưu sẽ được bỏ qua khi thử lại.`);
+        fail(result, `Could not save the subtask "${subtask.title}". Items that were already saved are skipped when you retry.`);
                 return;
               }
               saved.subtasks[taskKey] = alreadySaved + offset + 1;
@@ -605,7 +746,7 @@ export function GroupAiPlannerPage() {
         const result = await markGroupDraftApplied(activeChatId, editableDraft.messageId);
         if (!result.ok && !(result.status === 409 &&
           (result.errorCode ?? result.error).trim().toLowerCase() === "already_applied")) {
-          fail(result, "Các mục đã được tạo. Bấm thử lại để hoàn tất trạng thái lưu.");
+        fail(result, "Some milestones were created. Retry to finish saving.");
           return;
         }
 
@@ -619,7 +760,7 @@ export function GroupAiPlannerPage() {
         setDraftOverride({ ...selectedDraft, applied: true });
         void loadGroup();
         setChats((prev) => prev.map((chat) => chat.conversation_id === activeChatId ? { ...chat, status: "applied" } : chat));
-        toast.success("Đã lưu kế hoạch vào nhóm", `${milestones.length} cột mốc và ${tasks.length} việc.`);
+    toast.success("Plan saved to the group", `${milestones.length} milestones and ${tasks.length} tasks.`);
       } finally {
         applyingRef.current = false;
         setApplying(false);
@@ -651,23 +792,23 @@ export function GroupAiPlannerPage() {
   const archived = group?.status === "Archived";
   const pending = creating || sending || applying || loadingChat || loadingChats;
   const canDraft = !!originalBrief && !editableDraft?.applied && !progress;
-  const step = editableDraft?.applied ? 2 : editableDraft?.milestones.length ? 1 : 0;
+  const busy = pending || thinking;
 
   if (loadingGroup) {
     return (
-      <div className="gai-page-state">
-        <span className="material-symbols-outlined gai-spin">progress_activity</span>
-        <span>Đang tải nhóm…</span>
+      <div className="aic-left__state" style={{ minHeight: "60vh" }}>
+        <span className="material-symbols-outlined aic-spin">progress_activity</span>
+        <p>Loading group…</p>
       </div>
     );
   }
 
   if (groupError || !group) {
     return (
-      <div className="gai-page-state gai-page-state--error">
+      <div className="aic-left__state" style={{ minHeight: "60vh" }}>
         <span className="material-symbols-outlined">error</span>
-        <span>{groupError ?? "Không tìm thấy nhóm."}</span>
-        <Link to="/groups" className="gai-btn gai-btn--ghost">
+        <p>{groupError ?? "Không tìm thấy nhóm."}</p>
+        <Link to="/groups" className="aic-btn aic-btn--ghost">
           Về danh sách nhóm
         </Link>
       </div>
@@ -676,291 +817,159 @@ export function GroupAiPlannerPage() {
 
   if (!isLeader) {
     return (
-      <div className="gai-page-state">
+      <div className="aic-left__state" style={{ minHeight: "60vh" }}>
         <span className="material-symbols-outlined">lock</span>
-        <span>
-Trưởng nhóm có thể mở cuộc trò chuyện lập kế hoạch với AI.
-        </span>
+        <p>This group has a planning conversation with AI.</p>
       </div>
     );
   }
 
   return (
-    <div className="gai-planner">
-      {/* ============ Sub-header ============ */}
-      <div className="gai-planner-subbar">
-        <div className="gai-planner-subbar-inner">
-          <div className="gai-planner-breadcrumb">
-            <Link to="/groups" className="gai-planner-crumb">
-              Groups
-            </Link>
-            <span className="material-symbols-outlined gai-planner-crumb-sep">
-              chevron_right
-            </span>
+    <div className="aic gai-chat" data-pane={pane ?? "chat"}>
+      {/* ============ TRÁI: lịch sử chat ============ */}
+      <GroupChatHistory
+        chats={chats}
+        activeId={activeChatId}
+        onOpen={handleOpenChat}
+        onCreate={() => void handleNewChat()}
+        creating={creating}
+        disabled={archived}
+      />
+
+      {/* ============ GIỮA: khung chat ============ */}
+      <GroupChatFrame
+        groupName={group.name}
+        messages={messages}
+        members={members}
+        loading={loadingChat}
+        thinking={thinking}
+        emptyPlan={emptyPlan}
+        canRegenerate={!pending && !archived && canDraft}
+        onRegenerate={() => void handleSend("plan")}
+        onExample={() => {
+    setDraftText("Summarize the group brief. The goal is [the result to deliver], the deadline is [date]. The work so far is [tasks]. I want to add [what is missing].");
+          composerRef.current?.focus();
+        }}
+        exampleDisabled={busy || archived}
+        draftText={draftText}
+        onDraftTextChange={setDraftText}
+        onSend={() => void handleSend("discuss")}
+        onPlan={() => void handleSend("plan")}
+        busy={busy}
+        archived={archived}
+        hasDraft={!!editableDraft && !editableDraft.applied}
+        canCreateDraft={
+          !busy && !archived && !!activeChatId && !!originalBrief &&
+          !editableDraft?.applied && !progress
+        }
+        applyingInline={busy}
+        latestDraftId={latest?.message.message_id ?? null}
+        revealedDraftId={revealedDraftId}
+        onCreateDraft={() => void handleCreateDraft()}
+        onApplyInline={handleApplyInline}
+        composerRef={composerRef}
+      />
+
+      {/* ============ PHẢI: bản nháp + việc nhóm ============ */}
+      <aside className="aic-right" aria-label="Bản nháp kế hoạch">
+        <header className="aic-right__head">
+          <div className="aic-right__title-row">
+            <h2 className="aic-right__title">Kế hoạch nhóm</h2>
             <Link
               to={`/groups/${groupId}`}
-              className="gai-planner-crumb"
+              className="aic-icon-btn"
+              title="Về trang nhóm"
+              aria-label="Về trang nhóm"
             >
-              {group.name}
+              <span className="material-symbols-outlined">arrow_back</span>
             </Link>
-            <span className="material-symbols-outlined gai-planner-crumb-sep">
-              chevron_right
-            </span>
-            <span className="gai-planner-crumb-current">Lập kế hoạch với AI</span>
           </div>
-          <div className="gai-planner-subbar-right">
-            <Link
-              to={`/groups/${groupId}`}
-              className="gai-btn gai-btn--ghost gai-btn--sm"
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                arrow_back
+          {activeChat && (
+            <div className="aic-right__meta">
+              <span className="aic-right__client">
+                {activeChat.title || "Kế hoạch nhóm"}
               </span>
-              Về nhóm
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      <div className="gai-planner-container">
-        <div className="gai-planner-grid">
-          {/* ============ TRÁI: lịch sử chat ============ */}
-          <aside className="gai-planner-history">
-            <div className="gai-planner-history-head">
-              <h3 className="gai-planner-history-title">Cuộc trò chuyện</h3>
-              <button
-                type="button"
-                className="gai-btn gai-btn--primary gai-btn--sm"
-                onClick={() => void handleNewChat()}
-                disabled={archived || pending}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  add
-                </span>
-                Mới
-              </button>
+              <span className="aic-right__deadline">
+          {activeChat.status === "applied" ? "Saved to group" : "Brief is open"}
+              </span>
             </div>
-            <div className="gai-planner-history-items">
-              {loadingChats && (
-                <p className="gai-planner-history-empty">
-                  <span className="material-symbols-outlined gai-spin">
-                    progress_activity
-                  </span>{" "}
-                  Đang tải lịch sử…
-                </p>
-              )}
-              {!loadingChats && chats.length === 0 && (
-                <p className="gai-planner-history-empty">
-                  Cuộc trò chuyện đầu tiên sẽ xuất hiện sau khi bạn gửi brief.
-                </p>
-              )}
-              {!loadingChats &&
-                chats.map((c) => (
-                  <button
-                    key={c.conversation_id}
-                    type="button"
-                    className={
-                      "gai-planner-history-item" +
-                      (c.conversation_id === activeChatId
-                        ? " gai-planner-history-item--on"
-                        : "")
-                    }
-                    disabled={pending}
-                    aria-current={c.conversation_id === activeChatId ? "true" : undefined}
-                    onClick={() => {
-                      if (c.conversation_id === activeChatId) {
-                        void loadChat(c.conversation_id);
-                        return;
-                      }
-                      setMessages([]);
-                      setDraftText("");
-                      setDraftOverride(null);
-                      setProgress(null);
-                      setEmptyPlan(false);
-                      setBusyConflict(null);
-                      setErrorView(null);
-                      setActiveChatId(c.conversation_id);
-                    }}
-                  >
-                    <span className="gai-planner-history-item-name">
-                      {c.title || "Kế hoạch nhóm"}
-                    </span>
-                    <span className="gai-planner-history-item-meta">
-                      {new Date(c.created_at).toLocaleDateString("vi-VN", {
-                        day: "numeric",
-                        month: "short",
-                      })}
-                      {c.status === "applied" && (
-                        <span className="gai-planner-history-item-status">
-                          Đã lưu
-                        </span>
-                      )}
-                    </span>
-                  </button>
-                ))}
-            </div>
-          </aside>
+          )}
+        </header>
 
-          {/* ============ GIỮA: khung chat ============ */}
-          <section className="gai-planner-stream">
-            <div className="gai-planner-stream-head">
-              <div className="gai-planner-stream-title">
-                <span
-                  className="material-symbols-outlined gai-planner-stream-avatar"
-                  aria-hidden="true"
-                >
-                  auto_awesome
-                </span>
-                <div>
-                  <h1 className="gai-planner-stream-h1">
-                    Lập kế hoạch với AI
-                    {activeChat?.title && (
-                      <span className="gai-planner-stream-chat-title">
-                        {activeChat.title}
-                      </span>
-                    )}
-                  </h1>
-                </div>
-              </div>
-              <ol className="gai-planner-steps" aria-label="Tiến trình lập kế hoạch">
-                {["Bàn brief", "Duyệt và giao việc", "Đã lưu vào nhóm"].map((label, index) => (
-                  <li key={label} aria-current={index === step ? "step" : undefined}>
-                    <span aria-hidden="true">{index < step ? "✓" : index + 1}</span>
-                    {label}
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            {errorView && (
-              <div className="gai-planner-banner gai-planner-banner--error" role="alert">
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  error
-                </span>
-                <div className="gai-planner-banner-body">
-                  <strong>{errorView.title}</strong>
-                  <span>{errorView.message}</span>
-                </div>
-                {retryAction && (
-                  <button
-                    type="button"
-                    className="gai-btn gai-btn--ghost gai-btn--sm"
-                    onClick={() => {
-                      const fn = retryAction;
-                      setRetryAction(null);
-                      fn();
-                    }}
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      refresh
-                    </span>
-                    Thử lại
-                  </button>
-                )}
-              </div>
-            )}
-
-            <GroupChatThread
-              messages={messages}
-              members={members}
-              loading={loadingChat}
-              thinking={thinking}
-              emptyPlan={emptyPlan}
-              canRegenerate={!pending && !archived && canDraft}
-              onRegenerate={() => void handleSend("plan")}
-              showReview={step === 1}
-              onReview={() => panelRef.current?.scrollToDraft()}
-              onExample={() => {
-                setDraftText("Giúp mình rà soát brief của nhóm. Mục tiêu là [kết quả cần bàn giao], hạn là [ngày]. Những việc đã có là [các việc]. Mình muốn bổ sung [phần còn thiếu].");
-                composerRef.current?.focus();
-              }}
-              exampleDisabled={pending || archived}
-              bodyRef={bodyRef}
-            />
-
-            {/* ---------- Ô nhập ---------- */}
-            <div className="gai-planner-composer">
-              <textarea
-                ref={composerRef}
-                className="gai-planner-input"
-                value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    void handleSend("discuss");
-                  }
-                }}
-                placeholder="Mô tả mục tiêu, yêu cầu khách hàng và hạn bàn giao…"
-                maxLength={MAX_MESSAGE_LENGTH}
-                disabled={pending || archived}
-                aria-label="Nhắn cho AI"
-              />
-              <div className="gai-planner-composer-foot">
-                <span>
-                  {draftText.length}/{MAX_MESSAGE_LENGTH}
-                </span>
-              </div>
-              <div className="gai-planner-composer-actions">
+        <div className="aic-right__body">
+          {errorView && (
+            <div className="aic-bubble aic-bubble--error" role="alert" style={{ marginBottom: 10 }}>
+              <p className="aic-bubble__text">
+                <strong>{errorView.title}</strong>
+                <br />
+                {errorView.message}
+              </p>
+              {retryAction && (
                 <button
                   type="button"
-                  className="gai-btn gai-btn--primary"
-                  onClick={() => void handleSend("discuss")}
-                  disabled={pending || archived || !draftText.trim()}
+                  className="aic-btn aic-btn--ghost"
+                  onClick={() => {
+                    const fn = retryAction;
+                    setRetryAction(null);
+                    fn();
+                  }}
                 >
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    send
-                  </span>
-                  Gửi để bàn bạc
+                  <span className="material-symbols-outlined">refresh</span>
+                  Thử lại
                 </button>
-                {canDraft && (
-                  <button
-                    type="button"
-                    className={`gai-btn ${step === 0 ? "gai-btn--primary" : "gai-btn--ghost"}`}
-                    onClick={() => void handleSend("plan")}
-                    disabled={pending || archived}
-                    title="Dùng nội dung đã trao đổi và yêu cầu bạn đang nhập"
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">account_tree</span>
-                    {step === 1 ? "Cập nhật bản nháp với AI" : "Tạo bản nháp"}
-                  </button>
-                )}
-              </div>
+              )}
             </div>
-          </section>
+          )}
 
-          {/* ============ PHẢI: bản nháp plan ============ */}
-          <aside className="gai-planner-side">
-            <GroupDraftPanel
-              ref={panelRef}
-              draft={editableDraft}
-              assignable={assignable}
-              applying={applying}
-              readOnly={archived || sending || loadingChat || creating}
-              savedMilestones={progress?.milestones}
-              savedTasks={progress?.tasks}
-              groupPath={`/groups/${groupId}`}
-              error={applyError}
-              busyConflict={busyConflict}
-              onPatchMilestone={patchMilestone}
-              onPatchTask={patchTask}
-              onRestore={restoreDraft}
-              onApply={() => void handleApply()}
-              onConfirmConflicts={() => void handleApply(true)}
-            />
+          <GroupDraftPanel
+            ref={panelRef}
+            draft={panelDraft}
+            assignable={assignable}
+            applying={applying}
+            readOnly={archived || sending || loadingChat || creating}
+            savedMilestones={progress?.milestones}
+            savedTasks={progress?.tasks}
+            groupPath={`/groups/${groupId}`}
+            error={applyError}
+            busyConflict={busyConflict}
+            onPatchMilestone={patchMilestone}
+            onPatchTask={patchTask}
+            onRestore={restoreDraft}
+            onApply={() => void handleApply()}
+            onConfirmConflicts={() => void handleApply(true)}
+          />
 
-            <GroupWorkPanel
-              group={group}
-              members={members}
-              milestones={groupMilestones}
-              tasks={groupTasks}
-              loading={loadingWork}
-              error={workError}
-              version={workVersion}
-              onRetry={() => void loadGroup()}
-            />
-          </aside>
+          <GroupWorkPanel
+            group={group}
+            members={members}
+            milestones={groupMilestones}
+            tasks={groupTasks}
+            loading={loadingWork}
+            error={workError}
+            version={workVersion}
+            onRetry={() => void loadGroup()}
+          />
         </div>
+      </aside>
+
+      {/* ============ Nút chuyển cột (mobile) ============ */}
+      <div className="gai-chat-nav">
+        <button
+          type="button"
+          className="aic-btn aic-btn--ghost"
+          aria-expanded={pane === "history"}
+          onClick={() => setPane(pane === "history" ? null : "history")}
+        >
+          Lịch sử
+        </button>
+        <button
+          type="button"
+          className="aic-btn aic-btn--ghost"
+          aria-expanded={pane === "work"}
+          onClick={() => setPane(pane === "work" ? null : "work")}
+        >
+          Kế hoạch
+        </button>
       </div>
 
       <CenterToasts toasts={toasts} onDismiss={toast.dismiss} />

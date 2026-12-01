@@ -1758,12 +1758,16 @@ export interface CreateScheduleSlotRequest {
 
 /** Request body cho PUT /api/schedule-slots/{slotId} */
 export interface UpdateScheduleSlotRequest {
-  subTaskId?: string | null;
   /**
-   * Việc con của việc nhóm — dùng khi sửa **slot nhóm** (mục 10 của cập
-   * nhật BE). Slot nhóm dùng chung endpoint `PUT /api/schedule-slots/{id}`.
+   * Việc con mà slot gắn vào.
+   *
+   * ⚠️ BE nhận `subTaskId` cho cả slot CÁ NHÂN lẫn slot NHÓM (đổi slot nhóm
+   * dùng chung endpoint này) — xem `ScheduleSlotRequestDto` trong swagger.
+   *
+   * `groupSubTaskId` chỉ là field RESPONSE (BE trả về việc con của slot nhóm).
+   * Gửi field này trong request → BE không bind được → việc con bị mất.
    */
-  groupSubTaskId?: string | null;
+  subTaskId?: string | null;
   scheduleProposalId?: string | null;
   startTime?: string;
   endTime?: string;

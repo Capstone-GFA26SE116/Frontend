@@ -1,0 +1,626 @@
+﻿/* ===========================================================
+ * Chat AI của nhóm — `/groups/:groupId/ai`
+ * ------------------------------------------------------------
+ * Layout 3 cột FULL-SCREEN, GIỐNG HỆT Chat AI của dự án
+ * (`/projects/:projectId/chat` → `.aic--embedded` trong
+ * `project-chat.css` + `copilot.css`).
+ *
+ *   ┌──────────────┬────────────────────────┬──────────────┐
+ *   │ LỊCH SỬ CHAT │ KHUNG CHAT              │ BẢN NHÁP    │
+ *   │ 264px        │ co giãn (min ~560px)    │ 400px        │
+ *   └──────────────┴────────────────────────┴──────────────┘
+ *
+ * Dùng lại toàn bộ class `.aic-*` của `copilot.css` → đồng nhất
+ * với màn chat AI của dự án (màu, bo góc, bong bóng, nút...).
+ * Phần riêng của nhóm dùng prefix `.gai-*`.
+ * =========================================================== */
+
+/* ---- Khung 3 cột full-screen ----
+ * Dùng selector `.aic.gai-chat` (độ đặc hiệu cao hơn `.aic` của copilot.css)
+ * để mọi thuộc tính layout ở đây thắng `.aic` — nếu không, `copilot.css`
+ * sẽ ghi đè `height` và `grid-template-columns`.
+ */
+.aic.gai-chat {
+  /* Giống hệt `.aic--embedded` của trang Chat AI dự án:
+     chiều cao tính theo vùng chứa (bỏ header + footer của SiteLayout). */
+  height: calc(100vh - 150px);
+  min-height: 640px;
+  border: 1px solid var(--aic-border);
+  border-radius: var(--aic-r-lg);
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: var(--aic-left-w, 264px) minmax(560px, 1fr)
+    var(--aic-right-w, 400px);
+  background: var(--aic-canvas);
+  color: var(--aic-body);
+  font-family: var(--aic-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.gai-chat button,
+.gai-chat input,
+.gai-chat textarea {
+  font-family: inherit;
+}
+
+/* ---- Cột trái: lịch sử chat của nhóm ---- */
+.gai-chat .aic-left {
+  background: var(--aic-panel);
+}
+
+/* ---- Cột phải: bản nháp + việc nhóm ---- */
+.gai-chat .aic-right {
+  background: var(--aic-panel);
+}
+
+.gai-chat .aic-right__body {
+  padding: 12px 12px 20px;
+}
+
+/* ===========================================================
+ * Tin AI: bong bóng trả lời ở trên, bản nháp nằm DƯỚI (dạng cột)
+ * ------------------------------------------------------------
+ * `.aic-msg` là flex ngang → bản nháp từng nằm cạnh bong bóng.
+ * Bọc cả 2 trong `.aic-msg__stack` (flex cột) để bản nháp xuống dưới.
+ * =========================================================== */
+.aic-msg--ai .aic-msg__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  max-width: 82%;
+}
+
+/* Bản nháp trong luồng chat = bản rút gọn → cho phép rộng bằng stack. */
+.aic-msg--ai .aic-msg__stack > .aic-draft {
+  max-width: 100%;
+  width: 100%;
+}
+
+/* Bong bóng AI trong stack không giới hạn 82% nữa (stack đã lo). */
+.aic-msg--ai .aic-msg__stack > .aic-bubble {
+  max-width: 100%;
+}
+
+/* Nút hành động nằm ngay dưới câu trả lời / bản nháp của AI. */
+.aic-msg__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.aic-msg__actions .aic-btn--tiny {
+  white-space: nowrap;
+}
+
+/* ===========================================================
+ * Bản nháp (cột phải) — chỉnh lại cho khớp `.aic-draft`
+ * =========================================================== */
+
+.aic-draft {
+  max-width: none;
+}
+.aic-draft--empty .aic-draft__body {
+  padding: 14px 16px;
+}
+
+.aic-draft--empty .aic-right__state {
+  padding: 0;
+  text-align: left;
+  align-items: flex-start;
+  font-size: 13px;
+}
+
+.aic-draft__meta {
+  font-family: var(--aic-mono);
+  font-size: 11px;
+  color: var(--aic-mute);
+  white-space: nowrap;
+}
+
+.aic-draft__actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+/* ---- Dòng "Reason" — nổi bật ----
+ * ⚠️ Scope `.gai-chat` để chắc chắn thắng `.aic-dms__reason` gốc trong
+ * `copilot.css` (cùng độ đặc hiệu, nhưng file nào load sau cũng thắng —
+ * không nên phụ thuộc thứ tự bundle).
+ */
+.gai-chat .aic-dms__reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--aic-primary);
+  border-radius: 0 var(--aic-r-sm) var(--aic-r-sm) 0;
+  background: var(--aic-primary-wash);
+  font-style: normal;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--aic-ink);
+}
+
+.gai-chat .aic-dms__reason-label {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--aic-r-pill);
+  background: var(--aic-primary);
+  color: var(--aic-on-primary);
+  font-family: var(--aic-sans);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gai-chat .aic-dms__reason-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-style: italic;
+  color: var(--aic-body);
+}
+
+.gai-chat .aic-dms__reason--assignee {
+  margin-left: 24px;
+  border-left-color: var(--aic-warn);
+  background: var(--aic-warn-wash);
+}
+
+.gai-chat .aic-dms__reason--assignee .aic-dms__reason-label {
+  background: var(--aic-warn);
+  color: var(--aic-canvas);
+}
+
+/* Dòng ghi chú thông thường (không có nhãn) — dùng viền trái mảnh. */
+.gai-chat .aic-dms__reason--info {
+  border-left-color: var(--aic-hairline);
+  background: var(--aic-field);
+  color: var(--aic-body);
+  font-style: italic;
+}
+
+/* Số thứ tự cột mốc */
+.aic-dms__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--aic-hairline);
+  font-family: var(--aic-mono);
+  font-size: 10px;
+  color: var(--aic-mute);
+}
+
+/* Ô nhập tiêu đề cột mốc / hạn — dùng chung input của ProjectTree */
+.aic-dms__title.aic-node__input {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aic-ink);
+}
+
+.aic-dms__deadline.aic-node__input {
+  width: auto;
+  flex: none;
+  font-family: var(--aic-mono);
+  font-size: 11px;
+  color: var(--aic-mute);
+}
+
+/* Việc trong bản nháp (chế độ sửa) */
+.aic-dms__head {
+  align-items: center;
+}
+
+.aic-dtask--edit {
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--aic-border);
+}
+
+.aic-dtask--edit:last-child {
+  border-bottom: none;
+}
+
+.aic-dtask--edit .aic-dtask__row {
+  padding: 0;
+  cursor: default;
+}
+
+.aic-dtask--edit .aic-dtask__row:hover {
+  background: transparent;
+}
+
+.aic-dtask--edit .aic-dtask__title {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.aic-dtask__fields {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+  padding-left: 24px;
+}
+
+.aic-dtask__fields .aic-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.aic-dtask__fields .aic-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.aic-field__label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--aic-mute);
+}
+
+/* Select trong bản nháp — nền tối, mũi tên mặc định */
+.aic-node__input select,
+select.aic-node__input {
+  color-scheme: dark;
+}
+
+/* ===========================================================
+ * Khối việc nhóm (đuôi cột phải)
+ * =========================================================== */
+
+.gai-group-work {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--aic-border);
+  border-radius: var(--aic-r-md);
+  background: var(--aic-card);
+}
+
+.gai-group-work-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.gai-group-work-title {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--aic-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gai-group-work-icon {
+  font-size: 18px;
+  color: var(--aic-primary);
+}
+
+.gai-group-work-meta {
+  font-family: var(--aic-mono);
+  font-size: 11px;
+  color: var(--aic-mute);
+}
+
+.gai-group-work-info {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px;
+  border-radius: var(--aic-r-sm);
+  background: var(--aic-field);
+  font-size: 12px;
+}
+
+.gai-group-work-info dt {
+  color: var(--aic-mute);
+}
+
+.gai-group-work-info dd {
+  margin: 2px 0 0;
+  color: var(--aic-ink);
+}
+
+.gai-group-work-description {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--aic-body);
+  white-space: pre-wrap;
+}
+
+.gai-group-work-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--aic-mute);
+}
+
+.gai-group-work-heading h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--aic-mute);
+}
+
+.gai-group-work-milestone {
+  padding: 6px 8px;
+  border: 1px solid var(--aic-border);
+  border-radius: var(--aic-r-sm);
+  margin-bottom: 6px;
+}
+
+.gai-group-work summary {
+  padding-block: 2px;
+  cursor: pointer;
+  color: var(--aic-ink);
+  font-size: 12.5px;
+}
+
+.gai-group-work summary::marker {
+  color: var(--aic-primary);
+}
+
+.gai-group-work-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gai-group-work-item {
+  font-size: 12px;
+}
+
+.gai-group-work-item + .gai-group-work-item {
+  border-top: 1px solid var(--aic-border);
+  padding-top: 3px;
+}
+
+.gai-group-work-detail {
+  margin: 4px 0 0 12px;
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+}
+
+.gai-group-work-subtask {
+  padding-left: 10px;
+  border-left: 2px solid var(--aic-border);
+  font-size: 11.5px;
+}
+
+/* ===========================================================
+ * Nút chuyển cột (mobile)
+ * =========================================================== */
+
+.gai-chat-nav {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 20;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--aic-border);
+  border-radius: var(--aic-r-pill);
+  background: var(--aic-card);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* ===========================================================
+ * Responsive
+ * =========================================================== */
+
+/* <1023px: `copilot.css` ẩn `.aic-left` → nhóm vẫn cần cột lịch sử
+ * (dùng nút chuyển cột `.gai-chat-nav`), nên hiện lại.
+ * ⚠️ Đặt TRƯỚC block <900px để block sau (cùng độ đặc hiệu) thắng. */
+@media (max-width: 1023px) {
+  .gai-chat .aic-left {
+    display: flex;
+  }
+}
+
+/* <1180px: ẩn cột phải, dùng nút chuyển cột. */
+@media (max-width: 1180px) {
+  .aic.gai-chat {
+    grid-template-columns: var(--aic-left-w, 264px) minmax(0, 1fr);
+  }
+  .gai-chat .aic-right {
+    display: none;
+  }
+  .gai-chat-nav {
+    display: flex;
+  }
+  .aic.gai-chat[data-pane="work"] {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 38%);
+  }
+  .gai-chat[data-pane="work"] .aic-left {
+    display: none;
+  }
+  .gai-chat[data-pane="work"] .aic-right {
+    display: flex;
+  }
+}
+
+@media (max-width: 900px) {
+  .aic.gai-chat {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+  }
+  .gai-chat .aic-left {
+    display: none;
+  }
+  .gai-chat .aic-mid {
+    min-height: 70vh;
+  }
+  .gai-chat[data-pane="history"] .aic-left {
+    display: flex;
+    grid-row: 2;
+  }
+  .aic.gai-chat[data-pane="work"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ===========================================================
+ * TĂNG KÍCH CỠ CHỮ + LÀM NỔI BẬT DÒNG QUAN TRỌNG
+ * ------------------------------------------------------------
+ * `.gai-chat` là scope của trang nhóm → chỉ tăng cỡ ở đây, KHÔNG
+ * đụng vào `copilot.css` (dùng chung với trang Chat AI dự án).
+ *
+ * Quy ước: cỡ gốc của `copilot.css` là "1". Mọi override dưới đây
+ * tăng lên ~1.5–2px để dễ đọc hơn nhưng vẫn vừa cột 400px.
+ * =========================================================== */
+
+/* ---- Cột trái: lịch sử chat ---- */
+.gai-chat .aic-left__search-input {
+  font-size: 14px;
+}
+.gai-chat .aic-hist__title {
+  font-size: 14.5px;
+}
+.gai-chat .aic-hist__preview {
+  font-size: 13px;
+}
+.gai-chat .aic-hist__time {
+  font-size: 12px;
+}
+.gai-chat .aic-left__group-title {
+  font-size: 12px;
+}
+
+/* ---- Cột giữa: khung chat ---- */
+.gai-chat .aic-mid__title {
+  font-size: 19px;
+}
+.gai-chat .aic-bubble__text {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.gai-chat .aic-notes__label {
+  font-size: 11.5px;
+}
+.gai-chat .aic-notes__group li {
+  font-size: 14px;
+  line-height: 1.6;
+}
+.gai-chat .aic-typing__text {
+  font-size: 13.5px;
+}
+.gai-chat .aic-compose__input {
+  font-size: 15px;
+}
+.gai-chat .aic-compose__hint {
+  font-size: 12px;
+}
+
+/* ---- Cột phải: bản nháp + việc nhóm ---- */
+.gai-chat .aic-right__title {
+  font-size: 17px;
+}
+.gai-chat .aic-right__client,
+.gai-chat .aic-right__deadline {
+  font-size: 12px;
+}
+.gai-chat .aic-draft__summary {
+  font-size: 14.5px;
+}
+.gai-chat .aic-draft__meta {
+  font-size: 12px;
+}
+.gai-chat .aic-draft__icon {
+  font-size: 20px;
+}
+.gai-chat .aic-dms__title {
+  font-size: 15.5px;
+}
+.gai-chat .aic-dms__deadline,
+.gai-chat .aic-dms__count {
+  font-size: 12px;
+}
+.gai-chat .aic-dms__num {
+  width: 20px;
+  height: 20px;
+  font-size: 11px;
+}
+.gai-chat .aic-dtask__title {
+  font-size: 14px;
+}
+.gai-chat .aic-dtask__meta {
+  font-size: 12px;
+}
+.gai-chat .aic-dsub__title {
+  font-size: 13px;
+}
+.gai-chat .aic-dsub__min {
+  font-size: 12px;
+}
+.gai-chat .aic-field__label {
+  font-size: 11.5px;
+}
+.gai-chat .aic-right__state {
+  font-size: 13.5px;
+}
+.gai-chat .aic-chip {
+  font-size: 12.5px;
+}
+
+/* ---- Khối việc nhóm (đuôi cột phải) ---- */
+.gai-chat .gai-group-work-title {
+  font-size: 15px;
+}
+.gai-chat .gai-group-work-meta {
+  font-size: 12px;
+}
+.gai-chat .gai-group-work-info {
+  font-size: 13px;
+}
+.gai-chat .gai-group-work-description {
+  font-size: 13px;
+}
+.gai-chat .gai-group-work-item {
+  font-size: 13px;
+}
+.gai-chat .gai-group-work-subtask {
+  font-size: 12.5px;
+}

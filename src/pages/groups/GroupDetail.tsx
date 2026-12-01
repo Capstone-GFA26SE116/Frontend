@@ -9,11 +9,20 @@
 import { Link, useParams } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import { useCenterToast } from "../../components/useCenterToast";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useAuth } from "../../auth/useAuth";
 import { useNotificationsContext } from "../../components/focus/notifications-context-state";
 import { signalAffectsSchedule } from "../../hooks/useNotifications";
 import type { ApiErr } from "../../lib/api-client";
-import { isSlotOverlapError, listDomains } from "../../lib/api-client";
+import {
+  deleteScheduleSlot,
+  isSlotOverlapError,
+  listDomains,
+} from "../../lib/api-client";
+import {
+  MIN_ESTIMATED_MINUTES,
+  validateEstimatedMinutes,
+} from "../../lib/minutes-validation";
 import { GroupErrorDialog } from "./GroupErrorDialog";
 import { GroupInviteModal } from "./GroupInviteModal";
 import { GroupScheduleSlots } from "./GroupScheduleSlots";
@@ -111,8 +120,9 @@ import {
   GROUP_PRIORITIES,
   GROUP_TASK_STATUSES,
 } from "./group-logic";
+import { MilestoneStatusSelect } from "../../components/MilestoneStatusSelect";
+import { milestoneStatusDescription } from "../../lib/milestone-status";
 import "./group-detail.css";
-
 /* ===========================================================
  * Trang /groups/:groupId — Chi tiết nhóm
  * ===========================================================
@@ -149,6 +159,41 @@ type TabKey =
   | "milestones"
   | "members"
   | "activity";
+
+/**
+ * Hành động đang chờ user xác nhận.
+ *
+ * Mọi hành động phá huỷ dữ liệu đều đi qua hộp thoại `ConfirmDialog`
+ * (tiếng Anh) TRƯỚC khi gọi API — không xoá ngay.
+ */
+type ConfirmAction =
+  | { kind: "deleteTask"; taskId: string; title: string }
+  | { kind: "deleteSubTask"; taskId: string; subId: string; title: string }
+  | { kind: "deleteMilestone"; milestoneId: string; name: string }
+  | { kind: "deleteComment"; taskId: string; commentId: string }
+  | { kind: "removeMember"; userId: string; name: string }
+  | { kind: "leaveGroup" }
+  | { kind: "archiveGroup" }
+  | { kind: "restoreGroup" }
+  | {
+      kind: "cancelSlot";
+      slotId: string;
+      taskTitle: string;
+      startTime: string;
+      endTime: string;
+    }
+  /**
+   * Xác nhận TRƯỚC khi lưu (sửa việc / việc con / giai đoạn / nhóm).
+   *
+   * `run` là hàm đã chuẩn bị sẵn body → sau khi user bấm nút xác nhận ta
+   * gọi `run()` để đổi vào BE.
+   */
+  | {
+      kind: "saveEdit";
+      title: string;
+      message: string;
+      run: () => Promise<void>;
+    };
 
 export function GroupDetailPage() {
   const { groupId = "" } = useParams();
@@ -319,6 +364,16 @@ export function GroupDetailPage() {
     raw: string;
   } | null>(null);
 
+  /* ---------- Hộp thoại xác nhận (tiếng Anh) ---------- */
+  /**
+   * Mọi hành động phá huỷ / thay đổi trạng thái đều phải hỏi xác nhận
+   * TRƯỚC khi gọi API. Ta giữ "hành động đang chờ" ở đây, mở hộp thoại
+   * `ConfirmDialog`, rồi mới gọi API khi user bấm nút xác nhận.
+   */
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(
+    null,
+  );
+
   /* ---------- Modal mời thành viên (tab Members) ---------- */
   const [inviteOpen, setInviteOpen] = useState(false);
 
@@ -400,17 +455,168 @@ export function GroupDetailPage() {
   const showApiError = useCallback(
     (res: { ok: false } & Record<string, unknown>, action?: string) => {
       const err = res as ApiErr;
+      const view = toGroupErrorView(err, undefined, { action });
       setErrorDialog({
-        view: toGroupErrorView(err, undefined, { action }),
+        view,
         details: toGroupErrorDetails(err, undefined, {
           formatDate: fmtGroupDateTime,
           formatMinutes: fmtMinutes,
         }),
         raw: rawServerMessage(err, undefined),
       });
+      // Lỗi luôn có 1 popup: toast ở giữa màn hình + hộp thoại chi tiết.
+      toast.error(view.title, view.message);
     },
-    [],
+    [toast],
   );
+
+  /**
+   * Báo lỗi VALIDATE phía client (chưa gọi API).
+   *
+   * Hiện 2 nơi: dòng lỗi trong form + toast ở giữa màn hình → user
+   * luôn thấy thông báo, không phải tự tìm dòng lỗi nhỏ trong modal.
+   */
+  const showFormError = useCallback(
+    (setError: (msg: string | null) => void, message: string) => {
+      setError(message);
+      toast.error("Check the form", message);
+    },
+    [toast],
+  );
+
+  /**
+   * Chạy hành động đã được user xác nhận.
+   *
+   * ⚠️ Chỉ gọi API khi user bấm nút xác nhận trong `ConfirmDialog`.
+   * Mọi lỗi đều đi qua `showApiError` → hiện hộp thoại lỗi (tiếng Anh).
+   */
+  const runConfirmedAction = useCallback(async () => {
+    const action = confirmAction;
+    if (!action) return;
+    /*
+     * ⚠️ Giữ hộp thoại MỞ trong lúc API đang bay (busy = true → khoá nút),
+     * đóng lại sau khi xong. Tránh user bấm 2 lần → 2 request.
+     */
+    setBusy(true);
+    try {
+      switch (action.kind) {
+        case "deleteTask": {
+          const res = await deleteGroupTask(action.taskId);
+          if (!res.ok) {
+            showApiError(res, "delete this task");
+            return;
+          }
+          setTasks((prev) => prev.filter((t) => t.id !== action.taskId));
+          toast.success("Task deleted", action.title);
+          return;
+        }
+        case "deleteSubTask": {
+          const res = await deleteGroupSubTask(action.subId);
+          if (!res.ok) {
+            showApiError(res, "delete this subtask");
+            return;
+          }
+          setSubTasks((prev) => ({
+            ...prev,
+            [action.taskId]: (prev[action.taskId] ?? []).filter(
+              (s) => s.id !== action.subId,
+            ),
+          }));
+          toast.success("Subtask deleted", action.title);
+          return;
+        }
+        case "deleteMilestone": {
+          const res = await deleteGroupMilestone(action.milestoneId);
+          if (!res.ok) {
+            showApiError(res, "delete this milestone");
+            return;
+          }
+          setMilestones((prev) =>
+            prev.filter((x) => x.id !== action.milestoneId),
+          );
+          toast.success("Milestone deleted", action.name);
+          return;
+        }
+        case "deleteComment": {
+          const res = await deleteGroupComment(action.commentId);
+          if (!res.ok) {
+            showApiError(res, "delete this comment");
+            return;
+          }
+          setComments((prev) => ({
+            ...prev,
+            [action.taskId]: (prev[action.taskId] ?? []).filter(
+              (c) => c.id !== action.commentId,
+            ),
+          }));
+          toast.success("Comment deleted");
+          return;
+        }
+        case "removeMember": {
+          if (!group) return;
+          const res = await removeGroupMember(group.id, action.userId);
+          if (!res.ok) {
+            showApiError(res, "remove this member");
+            return;
+          }
+          setMembers((prev) => prev.filter((m) => m.userId !== action.userId));
+          toast.success("Member removed", action.name);
+          return;
+        }
+        case "leaveGroup": {
+          if (!group) return;
+          const res = await leaveGroup(group.id);
+          if (!res.ok) {
+            showApiError(res, "leave this group");
+            return;
+          }
+          toast.success("You left the group");
+          window.location.href = "/groups";
+          return;
+        }
+        case "archiveGroup": {
+          if (!group) return;
+          const res = await archiveGroup(group.id);
+          if (!res.ok) {
+            showApiError(res, "archive this group");
+            return;
+          }
+          setGroup((prev) => (prev ? { ...prev, status: "Archived" } : prev));
+          toast.success("Group archived", group.name);
+          return;
+        }
+        case "restoreGroup": {
+          if (!group) return;
+          const res = await restoreGroup(group.id);
+          if (!res.ok) {
+            showApiError(res, "restore this group");
+            return;
+          }
+          setGroup((prev) => (prev ? { ...prev, status: "Active" } : prev));
+          toast.success("Group restored", group.name);
+          return;
+        }
+        case "cancelSlot": {
+          const res = await deleteScheduleSlot(action.slotId);
+          if (!res.ok) {
+            showApiError(res, "cancel this time slot");
+            return;
+          }
+          toast.success("Time slot cancelled", action.taskTitle);
+          return;
+        }
+        case "saveEdit": {
+          /* Hàm `run` tự xử lý toast lỗi/thành công bên trong. */
+          await action.run();
+          return;
+        }
+      }
+    } finally {
+      setBusy(false);
+      /* Đóng hộp thoại sau khi API xong (thành công hoặc lỗi). */
+      setConfirmAction(null);
+    }
+  }, [confirmAction, group, showApiError, toast]);
 
   useEffect(() => {
     document.title = "Group · METANOIA";
@@ -716,7 +922,7 @@ export function GroupDetailPage() {
 
       const res = await getGroupAssigneeSuggestions(task.id, {
         domain_id: suggestDomainId || null,
-        language: "vi",
+        language: "en",
       });
       setSuggestLoading(false);
 
@@ -737,7 +943,7 @@ export function GroupDetailPage() {
     setSuggestLoading(true);
     const res = await getGroupAssigneeSuggestions(suggestForTask.id, {
       domain_id: suggestDomainId || null,
-      language: "vi",
+      language: "en",
     });
     setSuggestLoading(false);
     if (!res.ok) {
@@ -865,7 +1071,7 @@ export function GroupDetailPage() {
       setTimeSkippedCount(0);
       setTimeSuggestLoading(true);
 
-      const res = await getGroupSlotSuggestions(task.id, { language: "vi" });
+      const res = await getGroupSlotSuggestions(task.id, { language: "en" });
       setTimeSuggestLoading(false);
 
       if (!res.ok) {
@@ -884,7 +1090,7 @@ export function GroupDetailPage() {
     if (!timesForTask) return;
     setTimeSuggestLoading(true);
     const res = await getGroupSlotSuggestions(timesForTask.id, {
-      language: "vi",
+      language: "en",
     });
     setTimeSuggestLoading(false);
     if (!res.ok) {
@@ -928,7 +1134,11 @@ export function GroupDetailPage() {
 
       for (const s of slots) {
         const res = await createGroupScheduleSlot(timesForTask.id, {
-          groupSubTaskId: s.subtask_id || null,
+          /*
+           * ⚠️ BE nhận `subTaskId` (KHÔNG phải `groupSubTaskId`) — xem
+           * `CreateGroupScheduleSlotRequest` trong `group-api.ts`.
+           */
+          subTaskId: s.subtask_id || null,
           startTime: s.start,
           endTime: s.end,
           explanation: s.reason?.slice(0, 500) || null,
@@ -992,7 +1202,15 @@ export function GroupDetailPage() {
     if (!group) return;
     const title = taskForm.title.trim();
     if (!title) {
-      setTaskFormError("Please enter a task title.");
+      showFormError(setTaskFormError, "Please enter a task title.");
+      return;
+    }
+    const minutesError = validateEstimatedMinutes(
+      "Estimate (min)",
+      taskForm.estimatedMinutes,
+    );
+    if (minutesError) {
+      showFormError(setTaskFormError, minutesError);
       return;
     }
     setTaskFormError(null);
@@ -1038,7 +1256,7 @@ export function GroupDetailPage() {
     if (!group) return;
     const name = msForm.name.trim();
     if (!name) {
-      setMsFormError("Please enter a milestone name.");
+      showFormError(setMsFormError, "Please enter a milestone name.");
       return;
     }
     setMsFormError(null);
@@ -1123,60 +1341,66 @@ export function GroupDetailPage() {
     if (!msEditTarget) return;
     const name = msEditForm.name.trim();
     if (!name) {
-      setMsEditFormError("Please enter a milestone name.");
+      showFormError(setMsEditFormError, "Please enter a milestone name.");
       return;
     }
     const orderIndex = Number(msEditForm.orderIndex);
     if (!Number.isFinite(orderIndex) || orderIndex < 1) {
-      setMsEditFormError("Order index must be 1 or greater.");
+      showFormError(setMsEditFormError, "Order index must be 1 or greater.");
       return;
     }
     setMsEditFormError(null);
-    setBusy(true);
-    const res = await updateGroupMilestone(msEditTarget.id, {
+
+    /* Hết form đã validate → hỏi xác nhận TRƯỚC khi lưu. */
+    const target = msEditTarget;
+    const body = {
       name,
       orderIndex,
       dueDate: msEditForm.dueDate || null,
       status: msEditForm.status,
-    });
-    setBusy(false);
-    if (!res.ok) {
-      // 409 MILESTONE_HAS_OPEN_TASKS → mở modal xác nhận (tiếng Anh).
-      if (res.status === 409) {
-        const details = parseMilestoneOpenTasksDetails(res.details);
-        if (details) {
-          setMsOpenTasksWarning({
-            /*
-             * ⚠️ `msEditForm.orderIndex` là STRING (state của <input>) →
-             * phải ép về number khi dựng DTO, nếu không TS báo lỗi.
-             */
-            milestone: {
-              ...msEditTarget,
-              name,
-              orderIndex,
-              dueDate: msEditForm.dueDate || null,
-              status: msEditForm.status,
-            },
-            status: msEditForm.status,
-            details,
-            source: "edit",
-          });
+    };
+
+    setConfirmAction({
+      kind: "saveEdit",
+      title: "Save these changes?",
+      message: `Your changes to "${name}" will be saved and the team will see the updated milestone.`,
+      run: async () => {
+        setBusy(true);
+        const res = await updateGroupMilestone(target.id, body);
+        setBusy(false);
+        if (!res.ok) {
+          // 409 MILESTONE_HAS_OPEN_TASKS → mở modal xác nhận (tiếng Anh).
+          if (res.status === 409) {
+            const details = parseMilestoneOpenTasksDetails(res.details);
+            if (details) {
+              setMsOpenTasksWarning({
+                /*
+                 * ⚠️ `msEditForm.orderIndex` là STRING (state của <input>) →
+                 * phải ép về number khi dựng DTO, nếu không TS báo lỗi.
+                 */
+                milestone: { ...target, ...body },
+                status: body.status,
+                details,
+                source: "edit",
+              });
+              return;
+            }
+          }
+          setMsEditFormError(
+            toGroupErrorView(res, undefined, {
+              action: "update this milestone",
+            }).message,
+          );
+          showApiError(res, "update this milestone");
           return;
         }
-      }
-      setMsEditFormError(
-        toGroupErrorView(res, undefined, {
-          action: "update this milestone",
-        }).message,
-      );
-      showApiError(res, "update this milestone");
-      return;
-    }
-    setMilestones((prev) =>
-      prev.map((m) => (m.id === res.data.id ? res.data : m)),
-    );
-    setMsEditTarget(null);
-    toast.success("Milestone updated", res.data.name);
+        setMilestones((prev) =>
+          prev.map((m) => (m.id === res.data.id ? res.data : m)),
+        );
+        setMsEditTarget(null);
+        toast.success("Milestone updated", res.data.name);
+      },
+    });
   }
 
   /**
@@ -1249,7 +1473,7 @@ export function GroupDetailPage() {
     if (!taskEditTarget) return;
     const title = taskEditForm.title.trim();
     if (!title) {
-      setTaskEditFormError("Please enter a task title.");
+      showFormError(setTaskEditFormError, "Please enter a task title.");
       return;
     }
     if (
@@ -1257,12 +1481,29 @@ export function GroupDetailPage() {
       taskEditForm.fixedEnd &&
       new Date(taskEditForm.fixedEnd) <= new Date(taskEditForm.fixedStart)
     ) {
-      setTaskEditFormError("Fixed end time must be after the fixed start time.");
+      showFormError(
+        setTaskEditFormError,
+        "Fixed end time must be after the fixed start time.",
+      );
+      return;
+    }
+    const minutesError = validateEstimatedMinutes(
+      "Estimate (min)",
+      taskEditForm.estimatedMinutes,
+    );
+    if (minutesError) {
+      showFormError(setTaskEditFormError, minutesError);
       return;
     }
     setTaskEditFormError(null);
-    setBusy(true);
-    const res = await updateGroupTask(taskEditTarget.id, {
+    setTaskEditFormError(null);
+
+    /*
+     * Hết form đã validate → hỏi xác nhận TRƯỚC khi lưu.
+     * Body được chuẩn bị sẵn; sau khi user bấm nút xác nhận ta gọi BE.
+     */
+    const target = taskEditTarget;
+    const body = {
       title,
       description: taskEditForm.description.trim() || null,
       priority: taskEditForm.priority,
@@ -1280,32 +1521,42 @@ export function GroupDetailPage() {
       fixedEnd: taskEditForm.fixedEnd
         ? new Date(taskEditForm.fixedEnd).toISOString()
         : null,
-    });
-    setBusy(false);
-    if (!res.ok) {
-      setTaskEditFormError(
-        toGroupErrorView(res, undefined, { action: "update this task" }).message,
-      );
-      showApiError(res, "update this task");
-      return;
-    }
-    setTasks((prev) => prev.map((t) => (t.id === res.data.id ? res.data : t)));
-    setTaskEditTarget(null);
-    toast.success("Task updated", res.data.title);
-
-    /*
-     * ⚠️ Theo spec, `PUT /api/group-tasks/{id}` có nhận `assigneeId` nhưng BE
-     * có thể BỎ QUA nó (endpoint riêng: `PUT /api/group-tasks/{id}/assignee`).
-     * → So sánh kết quả thực tế: nếu người nhận chưa đúng ý user thì gọi
-     * thêm endpoint chuyên dụng (có xử lý 409 GROUP_ASSIGNEE_BUSY sẵn).
-     */
+    };
     const wantedAssignee = taskEditForm.assigneeId || null;
-    if (wantedAssignee !== (res.data.assigneeId ?? null)) {
-      void handleAssign(
-        { ...res.data, assigneeId: res.data.assigneeId ?? null },
-        wantedAssignee ?? "",
-      );
-    }
+
+    setConfirmAction({
+      kind: "saveEdit",
+      title: "Save these changes?",
+      message: `Your changes to "${title}" will be saved and the team will see the updated task.`,
+      run: async () => {
+        setBusy(true);
+        const res = await updateGroupTask(target.id, body);
+        setBusy(false);
+        if (!res.ok) {
+          setTaskEditFormError(
+            toGroupErrorView(res, undefined, { action: "update this task" }).message,
+          );
+          showApiError(res, "update this task");
+          return;
+        }
+        setTasks((prev) => prev.map((t) => (t.id === res.data.id ? res.data : t)));
+        setTaskEditTarget(null);
+        toast.success("Task updated", res.data.title);
+
+        /*
+         * ⚠️ Theo spec, `PUT /api/group-tasks/{id}` có nhận `assigneeId` nhưng BE
+         * có thể BỎ QUA nó (endpoint riêng: `PUT /api/group-tasks/{id}/assignee`).
+         * → So sánh kết quả thực tế: nếu người nhận chưa đúng ý user thì gọi
+         * thêm endpoint chuyên dụng (có xử lý 409 GROUP_ASSIGNEE_BUSY sẵn).
+         */
+        if (wantedAssignee !== (res.data.assigneeId ?? null)) {
+          void handleAssign(
+            { ...res.data, assigneeId: res.data.assigneeId ?? null },
+            wantedAssignee ?? "",
+          );
+        }
+      },
+    });
   }
 
   /* ===========================================================
@@ -1337,45 +1588,66 @@ export function GroupDetailPage() {
     if (!subEditTarget || !subEditTaskId) return;
     const title = subEditForm.title.trim();
     if (!title) {
-      setSubEditFormError("Please enter a subtask title.");
+      showFormError(setSubEditFormError, "Please enter a subtask title.");
       return;
     }
     const orderIndex = Number(subEditForm.orderIndex);
     if (!Number.isFinite(orderIndex) || orderIndex < 1) {
-      setSubEditFormError("Order index must be 1 or greater.");
+      showFormError(setSubEditFormError, "Order index must be 1 or greater.");
+      return;
+    }
+    const minutesError = validateEstimatedMinutes(
+      "Estimate (min)",
+      subEditForm.estimatedMinutes,
+    );
+    if (minutesError) {
+      showFormError(setSubEditFormError, minutesError);
       return;
     }
     setSubEditFormError(null);
-    setBusy(true);
-    const res = await updateGroupSubTask(subEditTarget.id, {
+
+    /* Hết form đã validate → hỏi xác nhận TRƯỚC khi lưu. */
+    const target = subEditTarget;
+    const parentTaskId = subEditTaskId;
+    const body = {
       title,
       estimatedMinutes: subEditForm.estimatedMinutes
         ? Number(subEditForm.estimatedMinutes)
         : null,
       assigneeId: subEditForm.assigneeId || null,
       orderIndex,
+    };
+
+    setConfirmAction({
+      kind: "saveEdit",
+      title: "Save these changes?",
+      message: `Your changes to "${title}" will be saved and the team will see the updated subtask.`,
+      run: async () => {
+        setBusy(true);
+        const res = await updateGroupSubTask(target.id, body);
+        setBusy(false);
+        if (!res.ok) {
+          setSubEditFormError(
+            toGroupErrorView(res, undefined, { action: "update this subtask" })
+              .message,
+          );
+          showApiError(res, "update this subtask");
+          return;
+        }
+        // Cập nhật list việc con của việc cha.
+        setSubTasks((prev) => ({
+          ...prev,
+          [parentTaskId]: (prev[parentTaskId] ?? []).map((s) =>
+            s.id === res.data.id ? res.data : s,
+          ),
+        }));
+        setSubEditTarget(null);
+        setSubEditTaskId(null);
+        toast.success("Subtask updated", res.data.title);
+        // Nạp lại việc cha vì status việc cha có thể suy theo việc con.
+        void refreshParentTask(parentTaskId);
+      },
     });
-    setBusy(false);
-    if (!res.ok) {
-      setSubEditFormError(
-        toGroupErrorView(res, undefined, { action: "update this subtask" })
-          .message,
-      );
-      showApiError(res, "update this subtask");
-      return;
-    }
-    // Cập nhật list việc con của việc cha.
-    setSubTasks((prev) => ({
-      ...prev,
-      [subEditTaskId]: (prev[subEditTaskId] ?? []).map((s) =>
-        s.id === res.data.id ? res.data : s,
-      ),
-    }));
-    setSubEditTarget(null);
-    setSubEditTaskId(null);
-    toast.success("Subtask updated", res.data.title);
-    // Nạp lại việc cha vì status việc cha có thể suy theo việc con.
-    void refreshParentTask(subEditTaskId);
   }
 
   /** Nạp lại 1 việc cha (dùng sau khi sửa việc con). */
@@ -1391,7 +1663,15 @@ export function GroupDetailPage() {
     if (!subModalFor) return;
     const title = subForm.title.trim();
     if (!title) {
-      setSubFormError("Please enter a subtask title.");
+      showFormError(setSubFormError, "Please enter a subtask title.");
+      return;
+    }
+    const minutesError = validateEstimatedMinutes(
+      "Estimate (min)",
+      subForm.estimatedMinutes,
+    );
+    if (minutesError) {
+      showFormError(setSubFormError, minutesError);
       return;
     }
     setSubFormError(null);
@@ -1436,65 +1716,40 @@ export function GroupDetailPage() {
       [taskId]: [...(prev[taskId] ?? []), res.data],
     }));
     setCommentDraft((prev) => ({ ...prev, [taskId]: "" }));
+    toast.success("Comment posted");
   }
 
-  async function handleDeleteComment(taskId: string, commentId: string) {
-    const res = await deleteGroupComment(commentId);
-    if (!res.ok) {
-      showApiError(res, "delete this comment");
-      return;
-    }
-    setComments((prev) => ({
-      ...prev,
-      [taskId]: (prev[taskId] ?? []).filter((c) => c.id !== commentId),
-    }));
+  /*
+   * ---------- Xoá / thay đổi → hỏi xác nhận TRƯỚC ----------
+   *
+   * ⚠️ Các handler này CHỈ mở hộp thoại xác nhận. API được gọi trong
+   * `runConfirmedAction` sau khi user bấm nút xác nhận.
+   */
+
+  /** Xoá bình luận → hỏi xác nhận. */
+  function handleDeleteComment(taskId: string, commentId: string) {
+    setConfirmAction({ kind: "deleteComment", taskId, commentId });
   }
 
-  /* ---------- Xoá việc / việc con ---------- */
-  async function handleDeleteTask(taskId: string) {
-    const res = await deleteGroupTask(taskId);
-    if (!res.ok) {
-      showApiError(res, "delete this task");
-      return;
-    }
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
-    toast.info("Task deleted");
+  /** Xoá việc → hỏi xác nhận. */
+  function handleDeleteTask(taskId: string, title: string) {
+    setConfirmAction({ kind: "deleteTask", taskId, title });
   }
 
-  async function handleDeleteSubTask(taskId: string, subId: string) {
-    const res = await deleteGroupSubTask(subId);
-    if (!res.ok) {
-      showApiError(res, "delete this subtask");
-      return;
-    }
-    setSubTasks((prev) => ({
-      ...prev,
-      [taskId]: (prev[taskId] ?? []).filter((s) => s.id !== subId),
-    }));
-    toast.info("Subtask deleted");
+  /** Xoá việc con → hỏi xác nhận. */
+  function handleDeleteSubTask(taskId: string, subId: string, title: string) {
+    setConfirmAction({ kind: "deleteSubTask", taskId, subId, title });
   }
 
   /* ---------- Thành viên ---------- */
-  async function handleRemoveMember(userId: string) {
-    if (!group) return;
-    const res = await removeGroupMember(group.id, userId);
-    if (!res.ok) {
-      showApiError(res, "remove this member");
-      return;
-    }
-    setMembers((prev) => prev.filter((m) => m.userId !== userId));
-    toast.info("Member removed");
+  /** Xoá thành viên khỏi nhóm → hỏi xác nhận. */
+  function handleRemoveMember(userId: string, name: string) {
+    setConfirmAction({ kind: "removeMember", userId, name });
   }
 
-  async function handleLeaveGroup() {
-    if (!group) return;
-    const res = await leaveGroup(group.id);
-    if (!res.ok) {
-      showApiError(res, "leave this group");
-      return;
-    }
-    toast.info("Left the group");
-    window.location.href = "/groups";
+  /** Rời nhóm → hỏi xác nhận (API gọi trong `runConfirmedAction`). */
+  function handleLeaveGroup() {
+    setConfirmAction({ kind: "leaveGroup" });
   }
 
   /* ---------- Mở modal sửa thông tin nhóm ---------- */
@@ -1520,57 +1775,61 @@ export function GroupDetailPage() {
     if (!group) return;
     const name = groupForm.name.trim();
     if (!name) {
-      setGroupFormError("Please enter a group name.");
+      showFormError(setGroupFormError, "Please enter a group name.");
       return;
     }
     if (groupForm.startDate && groupForm.deadline) {
       if (new Date(groupForm.deadline) < new Date(groupForm.startDate)) {
-        setGroupFormError("Deadline must be on or after the start date.");
+        showFormError(
+          setGroupFormError,
+          "Deadline must be on or after the start date.",
+        );
         return;
       }
     }
     setGroupFormError(null);
-    setBusy(true);
-    const res = await updateGroup(group.id, {
+
+    /* Hết form đã validate → hỏi xác nhận TRƯỚC khi lưu. */
+    const groupId = group.id;
+    const body = {
       name,
       description: groupForm.description.trim() || null,
       startDate: groupForm.startDate || null,
       deadline: groupForm.deadline || null,
+    };
+
+    setConfirmAction({
+      kind: "saveEdit",
+      title: "Save these changes?",
+      message: `Your changes to "${name}" will be saved and the team will see the updated group details.`,
+      run: async () => {
+        setBusy(true);
+        const res = await updateGroup(groupId, body);
+        setBusy(false);
+        if (!res.ok) {
+          setGroupFormError(
+            toGroupErrorView(res, undefined, { action: "update this group" })
+              .message,
+          );
+          showApiError(res, "update this group");
+          return;
+        }
+        setGroup(res.data);
+        setGroupModalOpen(false);
+        toast.success("Group updated", res.data.name);
+      },
     });
-    setBusy(false);
-    if (!res.ok) {
-      setGroupFormError(
-        toGroupErrorView(res, undefined, { action: "update this group" }).message,
-      );
-      showApiError(res, "update this group");
-      return;
-    }
-    setGroup(res.data);
-    setGroupModalOpen(false);
-    toast.success("Group updated", res.data.name);
   }
 
-  /* ---------- Lưu trữ / khôi phục ---------- */
-  async function handleArchive() {
-    if (!group) return;
-    const res = await archiveGroup(group.id);
-    if (!res.ok) {
-      showApiError(res, "archive this group");
-      return;
-    }
-    setGroup((prev) => (prev ? { ...prev, status: "Archived" } : prev));
-    toast.info("Group archived");
+  /* ---------- Lưu trữ / khôi phục → hỏi xác nhận ---------- */
+  /** Lưu trữ nhóm → hỏi xác nhận. */
+  function handleArchive() {
+    setConfirmAction({ kind: "archiveGroup" });
   }
 
-  async function handleRestore() {
-    if (!group) return;
-    const res = await restoreGroup(group.id);
-    if (!res.ok) {
-      showApiError(res, "restore this group");
-      return;
-    }
-    setGroup((prev) => (prev ? { ...prev, status: "Active" } : prev));
-    toast.success("Group restored");
+  /** Khôi phục nhóm → hỏi xác nhận. */
+  function handleRestore() {
+    setConfirmAction({ kind: "restoreGroup" });
   }
 
   /* =========================================================
@@ -1651,10 +1910,16 @@ export function GroupDetailPage() {
                 </span>
               )}
             </div>
-            {group.description && (
-              <p className="gdt-desc">{group.description}</p>
-            )}
           </div>
+
+          {/*
+            Mô tả nhóm nằm ở HÀNG RIÊNG, trải hết chiều ngang header.
+            Trước đây nằm trong `.gdt-header-text` (bị giới hạn `68ch`) →
+            phía bên phải trống trơn dù mô tả dài.
+          */}
+          {group.description && (
+            <p className="gdt-desc">{group.description}</p>
+          )}
 
           <div className="gdt-header-actions">
             {/*
@@ -1666,12 +1931,12 @@ export function GroupDetailPage() {
               <Link
                 to={`/groups/${groupId}/ai`}
                 className="gdt-btn gdt-btn--primary"
-                title="Bàn brief và lập kế hoạch cho nhóm"
+                title="Plan the group with AI"
               >
                 <span className="material-symbols-outlined gdt-btn-icon">
                   auto_awesome
                 </span>
-                <span>Lập kế hoạch với AI</span>
+                <span>Plan with AI</span>
               </Link>
             )}
             {leader && !archived && (
@@ -2121,7 +2386,7 @@ export function GroupDetailPage() {
                               }}
                               aria-label={`Assign task: ${t.title}`}
                             >
-                              <option value="">Chưa giao</option>
+                              <option value="">Unassigned</option>
                               {members.map((m) => (
                                 <option key={m.userId} value={m.userId}>
                                   {m.fullName}
@@ -2148,7 +2413,7 @@ export function GroupDetailPage() {
                                 className="gai-suggest-btn"
                                 onClick={() => void handleOpenSuggestions(t)}
                                 disabled={busy}
-                                title="Xem ai phù hợp với công việc này"
+                                title="See who fits this task best"
                               >
                                 <span
                                   className="material-symbols-outlined"
@@ -2156,7 +2421,7 @@ export function GroupDetailPage() {
                                 >
                                   auto_awesome
                                 </span>
-                                Gợi ý người làm
+                                Suggest assignee
                               </button>
                             )}
 
@@ -2174,7 +2439,7 @@ export function GroupDetailPage() {
                                 className="gai-timeslot-btn"
                                 onClick={() => void handleOpenTimeSuggestions(t)}
                                 disabled={busy}
-                                title="Tìm giờ trống cho phần việc của bạn"
+                                title="Find a free time for your part of the work"
                               >
                                 <span
                                   className="material-symbols-outlined"
@@ -2182,7 +2447,7 @@ export function GroupDetailPage() {
                                 >
                                   event_available
                                 </span>
-                                Tìm giờ cho việc của tôi
+                                Suggest times
                               </button>
                             )}
 
@@ -2240,7 +2505,7 @@ export function GroupDetailPage() {
                               className="gdt-icon-btn"
                               title="Delete task"
                               aria-label={`Delete task ${t.title}`}
-                              onClick={() => void handleDeleteTask(t.id)}
+                              onClick={() => handleDeleteTask(t.id, t.title)}
                             >
                               <span className="material-symbols-outlined">
                                 delete
@@ -2266,11 +2531,21 @@ export function GroupDetailPage() {
                                 id: s.id,
                                 title: s.title,
                               }))}
+                              /*
+                                * BE bắt buộc `subTaskId` khi việc có việc con
+                                * (thiếu → 400). Truyền `subTaskCount` của BE
+                                * để form biết trước, kể cả lúc danh sách việc
+                                * con chưa nạp xong.
+                                */
+                              hasSubTasks={(t.subTaskCount ?? 0) > 0}
                               assigneeId={t.assigneeId ?? null}
                               currentUserId={user?.id ?? null}
                               archived={archived}
                               canManage={canManage}
                               onError={(payload) => setErrorDialog(payload)}
+                              onToast={(kind, title, detail) =>
+                                toast.show(kind, title, detail)
+                              }
                             />
                           </div>
 
@@ -2382,7 +2657,7 @@ export function GroupDetailPage() {
                                           title="Delete subtask"
                                           aria-label={`Delete subtask ${s.title}`}
                                           onClick={() =>
-                                            void handleDeleteSubTask(t.id, s.id)
+                                            handleDeleteSubTask(t.id, s.id, s.title)
                                           }
                                         >
                                           <span className="material-symbols-outlined">
@@ -2432,7 +2707,7 @@ export function GroupDetailPage() {
                                         title="Delete comment"
                                         aria-label="Delete comment"
                                         onClick={() =>
-                                          void handleDeleteComment(t.id, c.id)
+                                          handleDeleteComment(t.id, c.id)
                                         }
                                       >
                                         <span className="material-symbols-outlined">
@@ -2623,6 +2898,10 @@ export function GroupDetailPage() {
                                 )
                               }
                               aria-label={`Change status: ${m.name}`}
+                              title={
+                                milestoneStatusDescription(m.status) ||
+                                undefined
+                              }
                             >
                               {GROUP_MILESTONE_STATUSES.map((s) => (
                                 <option key={s} value={s}>
@@ -2650,17 +2929,13 @@ export function GroupDetailPage() {
                               className="gdt-icon-btn gdt-icon-btn--sm"
                               title="Delete milestone"
                               aria-label={`Delete milestone ${m.name}`}
-                              onClick={async () => {
-                                const res = await deleteGroupMilestone(m.id);
-                                if (!res.ok) {
-                                  showApiError(res, "delete this milestone");
-                                  return;
-                                }
-                                setMilestones((prev) =>
-                                  prev.filter((x) => x.id !== m.id),
-                                );
-                                toast.info("Milestone deleted");
-                              }}
+                              onClick={() =>
+                                setConfirmAction({
+                                  kind: "deleteMilestone",
+                                  milestoneId: m.id,
+                                  name: m.name,
+                                })
+                              }
                             >
                               <span className="material-symbols-outlined">
                                 delete
@@ -2737,7 +3012,7 @@ export function GroupDetailPage() {
                       className="gdt-icon-btn gdt-icon-btn--sm"
                       title="Remove from group"
                       aria-label={`Remove ${m.fullName} from group`}
-                      onClick={() => void handleRemoveMember(m.userId)}
+                      onClick={() => handleRemoveMember(m.userId, m.fullName)}
                     >
                       <span className="material-symbols-outlined">
                         person_remove
@@ -2936,7 +3211,7 @@ export function GroupDetailPage() {
               </button>
             </div>
 
-            <form className="gdt-form" onSubmit={handleCreateTask}>
+            <form className="gdt-form" onSubmit={handleCreateTask} noValidate>
               <div className="gdt-field">
                 <label className="gdt-label" htmlFor="gdt-f-title">
                   Title *
@@ -2999,7 +3274,7 @@ export function GroupDetailPage() {
                   <input
                     id="gdt-f-est"
                     type="number"
-                    min={0}
+                    min={MIN_ESTIMATED_MINUTES}
                     step={5}
                     className="gdt-input"
                     placeholder="90"
@@ -3142,7 +3417,7 @@ export function GroupDetailPage() {
               </button>
             </div>
 
-            <form className="gdt-form" onSubmit={handleSaveTask}>
+            <form className="gdt-form" onSubmit={handleSaveTask} noValidate>
               <div className="gdt-field">
                 <label className="gdt-label" htmlFor="gdt-tf-edit-title">
                   Title *
@@ -3208,7 +3483,7 @@ export function GroupDetailPage() {
                   <input
                     id="gdt-tf-edit-est"
                     type="number"
-                    min={0}
+                    min={MIN_ESTIMATED_MINUTES}
                     step={5}
                     className="gdt-input"
                     placeholder="90"
@@ -3396,7 +3671,7 @@ export function GroupDetailPage() {
               </button>
             </div>
 
-            <form className="gdt-form" onSubmit={handleSaveSubTask}>
+            <form className="gdt-form" onSubmit={handleSaveSubTask} noValidate>
               <div className="gdt-field">
                 <label className="gdt-label" htmlFor="gdt-sf-edit-title">
                   Title *
@@ -3422,7 +3697,7 @@ export function GroupDetailPage() {
                   <input
                     id="gdt-sf-edit-est"
                     type="number"
-                    min={0}
+                    min={MIN_ESTIMATED_MINUTES}
                     step={5}
                     className="gdt-input"
                     placeholder="45"
@@ -3594,28 +3869,20 @@ export function GroupDetailPage() {
                 </div>
               </div>
 
-              <div className="gdt-field">
-                <label className="gdt-label" htmlFor="gdt-f-ms-status">
-                  Status
-                </label>
-                <select
-                  id="gdt-f-ms-status"
-                  className="gdt-input"
-                  value={msForm.status}
-                  onChange={(e) =>
-                    setMsForm((f) => ({
-                      ...f,
-                      status: e.target.value as GroupMilestoneStatus,
-                    }))
-                  }
-                >
-                  {GROUP_MILESTONE_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {milestoneStatusLabel(s).label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <MilestoneStatusSelect
+                id="gdt-f-ms-status"
+                className="gdt-field"
+                labelClassName="gdt-label"
+                selectClassName="gdt-input"
+                label="Status"
+                value={msForm.status}
+                onChange={(value) =>
+                  setMsForm((f) => ({
+                    ...f,
+                    status: value as GroupMilestoneStatus,
+                  }))
+                }
+              />
 
               {msFormError && (
                 <p className="gdt-form-error">
@@ -3734,28 +4001,20 @@ export function GroupDetailPage() {
                 </div>
               </div>
 
-              <div className="gdt-field">
-                <label className="gdt-label" htmlFor="gdt-f-ms-edit-status">
-                  Status
-                </label>
-                <select
-                  id="gdt-f-ms-edit-status"
-                  className="gdt-input"
-                  value={msEditForm.status}
-                  onChange={(e) =>
-                    setMsEditForm((f) => ({
-                      ...f,
-                      status: e.target.value as GroupMilestoneStatus,
-                    }))
-                  }
-                >
-                  {GROUP_MILESTONE_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {milestoneStatusLabel(s).label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <MilestoneStatusSelect
+                id="gdt-f-ms-edit-status"
+                className="gdt-field"
+                labelClassName="gdt-label"
+                selectClassName="gdt-input"
+                label="Status"
+                value={msEditForm.status}
+                onChange={(value) =>
+                  setMsEditForm((f) => ({
+                    ...f,
+                    status: value as GroupMilestoneStatus,
+                  }))
+                }
+              />
 
               {msEditFormError && (
                 <p className="gdt-form-error">
@@ -3822,7 +4081,7 @@ export function GroupDetailPage() {
               </button>
             </div>
 
-            <form className="gdt-form" onSubmit={handleCreateSubTask}>
+            <form className="gdt-form" onSubmit={handleCreateSubTask} noValidate>
               <div className="gdt-field">
                 <label className="gdt-label" htmlFor="gdt-f-sub-title">
                   Title *
@@ -3848,7 +4107,7 @@ export function GroupDetailPage() {
                   <input
                     id="gdt-f-sub-est"
                     type="number"
-                    min={0}
+                    min={MIN_ESTIMATED_MINUTES}
                     step={5}
                     className="gdt-input"
                     value={subForm.estimatedMinutes}
@@ -4343,8 +4602,107 @@ export function GroupDetailPage() {
       )}
 
       <CenterToasts toasts={toasts} onDismiss={toast.dismiss} />
+
+      {/* ============ Hộp thoại xác nhận (tiếng Anh) ============ */}
+      {confirmAction && (
+        <ConfirmDialog
+          open
+          busy={busy}
+          title={confirmTitle(confirmAction)}
+          message={confirmMessage(confirmAction)}
+          confirmLabel={confirmLabel(confirmAction)}
+          busyLabel={
+            confirmAction.kind === "saveEdit"
+              ? "Saving…"
+              : confirmAction.kind === "cancelSlot"
+                ? "Cancelling…"
+                : "Working…"
+          }
+          onConfirm={() => void runConfirmedAction()}
+          onCancel={() => setConfirmAction(null)}
+        />
+      )}
     </div>
   );
+}
+
+/* ===========================================================
+ * Nội dung hộp thoại xác nhận — tiếng Anh.
+ * =========================================================== */
+
+/** Tiêu đề hộp thoại xác nhận. */
+function confirmTitle(action: ConfirmAction): string {
+  switch (action.kind) {
+    case "deleteTask":
+      return "Delete this task?";
+    case "deleteSubTask":
+      return "Delete this subtask?";
+    case "deleteMilestone":
+      return "Delete this milestone?";
+    case "deleteComment":
+      return "Delete this comment?";
+    case "removeMember":
+      return "Remove this member?";
+    case "leaveGroup":
+      return "Leave this group?";
+    case "archiveGroup":
+      return "Archive this group?";
+    case "restoreGroup":
+      return "Restore this group?";
+    case "cancelSlot":
+      return "Cancel this time slot?";
+    case "saveEdit":
+      return action.title;
+  }
+}
+
+/** Nội dung giải thích hộp thoại xác nhận. */
+function confirmMessage(action: ConfirmAction): string {
+  switch (action.kind) {
+    case "deleteTask":
+      return `"${action.title}" and everything attached to it will be permanently deleted. This can't be undone.`;
+    case "deleteSubTask":
+      return `"${action.title}" will be permanently deleted. This can't be undone.`;
+    case "deleteMilestone":
+      return `"${action.name}" and all of its tasks will be permanently deleted. This can't be undone.`;
+    case "deleteComment":
+      return "This comment will be permanently deleted. This can't be undone.";
+    case "removeMember":
+      return `${action.name} will be removed from this group and lose access to it. This can't be undone.`;
+    case "leaveGroup":
+      return "You'll lose access to this group and all of its work. You can be invited back later.";
+    case "archiveGroup":
+      return "Archiving hides the group from active lists. Its tasks and history are kept, and you can restore it later.";
+    case "restoreGroup":
+      return "Restoring makes this group active again for everyone.";
+    case "cancelSlot":
+      return `The time slot on ${action.taskTitle} (${fmtGroupDateTime(action.startTime)} → ${fmtGroupDateTime(action.endTime)}) will be cancelled. This can't be undone.`;
+    case "saveEdit":
+      return action.message;
+  }
+}
+
+/** Nhãn nút xác nhận. */
+function confirmLabel(action: ConfirmAction): string {
+  switch (action.kind) {
+    case "deleteTask":
+    case "deleteSubTask":
+    case "deleteMilestone":
+    case "deleteComment":
+      return "Delete";
+    case "removeMember":
+      return "Remove";
+    case "leaveGroup":
+      return "Leave group";
+    case "archiveGroup":
+      return "Archive";
+    case "restoreGroup":
+      return "Restore";
+    case "cancelSlot":
+      return "Cancel slot";
+    case "saveEdit":
+      return "Save changes";
+  }
 }
 
 /**

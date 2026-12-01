@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import { useCenterToast } from "../../components/useCenterToast";
@@ -15,6 +15,8 @@ import {
   listMilestones,
   listSubtasks,
   listTasks,
+  updateSubtask,
+  updateTask,
   type CreateMilestoneRequest,
   type CreateScheduleSlotRequest,
   type CreateSubtaskRequest,
@@ -25,7 +27,21 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
+import {
+  firstError,
+  nowDateTimeInputValue,
+  todayDateInputValue,
+  validateNotPast,
+  validateOrder,
+} from "../../lib/date-validation";
+import {
+  MIN_ESTIMATED_MINUTES,
+  validateEstimatedMinutes,
+} from "../../lib/minutes-validation";
 import { describeSlotOverlapError } from "../../components/schedule/slot-overlap";
+import { TaskModal, type TaskModalValue } from "../../components/task-modal/TaskModal";
+import { SubtaskModal, type SubtaskModalValue } from "../../components/task-modal/SubtaskModal";
+import { MilestoneStatusSelect } from "../../components/MilestoneStatusSelect";
 import "./planning.css";
 
 /* ============================================================
@@ -178,6 +194,11 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
   const [subtaskFormTaskId, setSubtaskFormTaskId] = useState<string | null>(null);
   const [subtaskFormLoading, setSubtaskFormLoading] = useState(false);
 
+  /* Edit task / edit subtask — dùng chung modal với Create */
+  const [editingTask, setEditingTask] = useState<TaskDto | null>(null);
+  const [editingSubtask, setEditingSubtask] = useState<SubtaskDto | null>(null);
+  const [editingLoading, setEditingLoading] = useState(false);
+
   /* Delete confirm */
   const [deleteTarget, setDeleteTarget] = useState<{
     kind: "task" | "subtask" | "milestone";
@@ -230,6 +251,16 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
       console.log("Early return: missing data");
       return;
     }
+    // Khung giờ phải ở tương lai, và end phải sau start.
+    const dateError = firstError(
+      validateNotPast("Start time", scheduleStart),
+      validateNotPast("End time", scheduleEnd),
+      validateOrder("End time", scheduleEnd, "start time", scheduleStart, false),
+    );
+    if (dateError) {
+      toast.error("Invalid time range", dateError);
+      return;
+    }
     setScheduleSubmitting(true);
     try {
       // Nếu chọn 1 subtask cụ thể → chỉ tạo 1 slot
@@ -248,7 +279,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
         if (res.ok) {
           setScheduleModal(null);
           toast.success(
-            "Đã tạo lịch thành công!",
+          "Đã tạo lịch thành công!",
             `"${subtasksMap[scheduleModal.taskId]?.find((s) => s.id === scheduleSubtaskId)?.title ?? "Task"}" được lên lịch.`
           );
         } else {
@@ -289,7 +320,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
         if (res.ok) {
           setScheduleModal(null);
           toast.success(
-            "Đã tạo lịch thành công!",
+          "Đã tạo lịch thành công!",
             `"${scheduleModal.taskTitle}" · ${new Date(scheduleStart).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} — ${new Date(scheduleEnd).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`
           );
         } else {
@@ -326,7 +357,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
         if (res.ok) {
           setScheduleModal(null);
           toast.success(
-            "Đã tạo lịch thành công!",
+          "Đã tạo lịch thành công!",
             `"${scheduleModal.taskTitle}" · ${new Date(scheduleStart).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} — ${new Date(scheduleEnd).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}`
           );
         } else {
@@ -512,10 +543,22 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
   }, [tasks, subtasksMap]);
 
   /* ---- Create Task ---- */
-  async function handleCreateTask(data: CreateTaskRequest) {
+  async function handleCreateTask(value: TaskModalValue) {
     if (!projectId) return;
     setSubmitting(true);
     setError(null);
+    const data: CreateTaskRequest = {
+      title: value.title,
+      description: value.description || undefined,
+      taskType: value.taskType,
+      status: value.status,
+      milestoneId: value.milestoneId,
+      domainId: value.domainId,
+      deadline: value.deadline,
+      estimatedMinutes: value.estimatedMinutes,
+      fixedStart: value.fixedStart,
+      fixedEnd: value.fixedEnd,
+    };
     const res = await createTask(projectId, data);
     setSubmitting(false);
     if (res.ok) {
@@ -545,6 +588,70 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
     }
   }
 
+  /* ---- Edit Task ---- */
+  async function handleSaveTask(value: TaskModalValue) {
+    if (!editingTask) return;
+    setEditingLoading(true);
+    setError(null);
+    const res = await updateTask(editingTask.id, {
+      title: value.title,
+      description: value.description,
+      taskType: value.taskType,
+      status: value.status,
+      milestoneId: value.milestoneId,
+      domainId: value.domainId,
+      deadline: value.deadline,
+      estimatedMinutes: value.estimatedMinutes,
+      aiEstimatedMinutes: value.aiEstimatedMinutes ?? 0,
+      fixedStart: value.fixedStart,
+      fixedEnd: value.fixedEnd,
+    });
+    setEditingLoading(false);
+    if (res.ok) {
+      // Merge: BE có thể không trả lại toàn bộ field → giữ field cũ.
+      setTasks((prev) =>
+        prev.map((t) => (t.id === res.data.id ? { ...t, ...res.data } : t)),
+      );
+      setEditingTask(null);
+      toast.success("Task updated", res.data.title);
+    } else {
+      setError(res.error ?? "Failed to update task");
+    }
+  }
+
+  /* ---- Edit Subtask ---- */
+  async function handleSaveSubtask(value: SubtaskModalValue) {
+    if (!editingSubtask) return;
+    setEditingLoading(true);
+    setError(null);
+    const res = await updateSubtask(editingSubtask.id, {
+      title: value.title,
+      description: value.description,
+      estimatedMinutes: value.estimatedMinutes,
+      orderIndex: value.orderIndex,
+      status: value.status,
+    });
+    setEditingLoading(false);
+    if (res.ok) {
+      const taskId = res.data.taskId ?? editingSubtask.taskId;
+      const updated: SubtaskDto = { ...editingSubtask, ...res.data };
+      setSubtasksMap((prev) => {
+        const list = prev[taskId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [taskId]: list
+            .map((s) => (s.id === updated.id ? updated : s))
+            .sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0)),
+        };
+      });
+      setEditingSubtask(null);
+      toast.success("Subtask updated", updated.title);
+    } else {
+      setError(res.error ?? "Failed to update subtask");
+    }
+  }
+
   /* ---- Create Milestone ---- */
   async function handleCreateMilestone(data: CreateMilestoneRequest) {
     if (!projectId) return;
@@ -567,12 +674,26 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
   /* ---- Create Subtask ---- */
   async function handleCreateSubtask(taskId: string, data: CreateSubtaskRequest) {
     setSubtaskFormLoading(true);
-    const res = await createSubtask(taskId, data);
+    /**
+     * Backend bắt buộc `orderIndex >= 1` ("Số thứ tự subtask phải từ 1 trở lên").
+     * Đồng thời các subtask mới phải có thứ tự lớn hơn các subtask đang có
+     * để danh sách hiển thị đúng thứ tự thêm.
+     */
+    const existing = subtasksMap[taskId] ?? [];
+    const maxOrder = existing.reduce(
+      (max, s) => Math.max(max, s.orderIndex ?? 0),
+      0,
+    );
+    const orderIndex = Math.max(1, data.orderIndex ?? 0, maxOrder + 1);
+
+    const res = await createSubtask(taskId, { ...data, orderIndex });
     setSubtaskFormLoading(false);
     if (res.ok) {
       setSubtasksMap((prev) => ({
         ...prev,
-        [taskId]: [...(prev[taskId] ?? []), res.data],
+        [taskId]: [...(prev[taskId] ?? []), res.data].sort(
+          (a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0),
+        ),
       }));
       setSubtaskFormTaskId(null);
 
@@ -677,14 +798,15 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                 <span>View schedule</span>
               </Link>
             )}
-            <button
-              type="button"
-              className="plan-btn plan-btn--ghost"
-              onClick={() => setShowCreateMilestone(true)}
-            >
-              <span className="material-symbols-outlined plan-btn-icon">flag</span>
-              <span>New milestone</span>
-            </button>
+            {projectId && (
+              <Link
+                to={`/projects/${projectId}/milestones`}
+                className="plan-btn plan-btn--ghost"
+              >
+                <span className="material-symbols-outlined plan-btn-icon">flag</span>
+                <span>Manage milestones</span>
+              </Link>
+            )}
             <button
               type="button"
               className="plan-btn plan-btn--primary"
@@ -816,6 +938,14 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                       subtaskFormLoading={subtaskFormLoading}
                       onDelete={(kind, id, title) => setDeleteTarget({ kind, id, title })}
                       onSchedule={(taskId, taskTitle) => openScheduleModal(taskId, taskTitle)}
+                      onEditTask={(t) => {
+                        setError(null);
+                        setEditingTask(t);
+                      }}
+                      onEditSubtask={(s) => {
+                        setError(null);
+                        setEditingSubtask(s);
+                      }}
                     />
                   ))}
                 </div>
@@ -825,9 +955,9 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
         )}
       </div>
 
-      {/* Create Task Modal */}
+      {/* Create / Edit Task Modal */}
       {showCreateTask && (
-        <CreateTaskModal
+        <TaskModal
           onClose={() => setShowCreateTask(false)}
           onSubmit={handleCreateTask}
           submitting={submitting}
@@ -838,6 +968,30 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
             setShowCreateTask(false);
             setShowCreateMilestone(true);
           }}
+        />
+      )}
+
+      {/* Edit Task Modal */}
+      {editingTask && (
+        <TaskModal
+          task={editingTask}
+          onClose={() => setEditingTask(null)}
+          onSubmit={handleSaveTask}
+          submitting={editingLoading}
+          error={error}
+          milestones={milestones}
+          domains={domains}
+        />
+      )}
+
+      {/* Edit Subtask Modal */}
+      {editingSubtask && (
+        <SubtaskModal
+          subtask={editingSubtask}
+          submitting={editingLoading}
+          error={error}
+          onClose={() => setEditingSubtask(null)}
+          onSubmit={handleSaveSubtask}
         />
       )}
 
@@ -917,6 +1071,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                     id="schedule-start"
                     type="datetime-local"
                     className="plan-input"
+                    min={nowDateTimeInputValue()}
                     value={scheduleStart}
                     onChange={(e) => setScheduleStart(e.target.value)}
                   />
@@ -927,6 +1082,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                     id="schedule-end"
                     type="datetime-local"
                     className="plan-input"
+                    min={scheduleStart || nowDateTimeInputValue()}
                     value={scheduleEnd}
                     onChange={(e) => setScheduleEnd(e.target.value)}
                   />
@@ -1010,6 +1166,8 @@ interface TaskItemProps {
   subtaskFormLoading: boolean;
   onDelete: (kind: "task" | "subtask", id: string, title: string) => void;
   onSchedule: (taskId: string, taskTitle: string) => void;
+  onEditTask: (task: TaskDto) => void;
+  onEditSubtask: (subtask: SubtaskDto) => void;
 }
 
 function TaskItem({
@@ -1025,6 +1183,8 @@ function TaskItem({
   subtaskFormLoading,
   onDelete,
   onSchedule,
+  onEditTask,
+  onEditSubtask,
 }: TaskItemProps) {
   const tone = taskStatusTone(task.status);
   const taskStatusLower = (task.status ?? "").toLowerCase();
@@ -1121,7 +1281,15 @@ function TaskItem({
         <div className="plan-task-actions">
           <button
             type="button"
-            className="plan-task-action"
+            className="plan-task-action plan-task-action--edit"
+            title="Edit task"
+            onClick={() => onEditTask(task)}
+          >
+            <span className="material-symbols-outlined">edit</span>
+          </button>
+          <button
+            type="button"
+            className="plan-task-action plan-task-action--schedule"
             title="Schedule task"
             onClick={() => onSchedule(task.id, task.title)}
           >
@@ -1154,6 +1322,7 @@ function TaskItem({
                   key={s.id}
                   subtask={s}
                   onDelete={() => onDelete("subtask", s.id, s.title)}
+                  onEdit={() => onEditSubtask(s)}
                 />
               ))}
             </ul>
@@ -1192,9 +1361,11 @@ function TaskItem({
 function SubtaskRow({
   subtask,
   onDelete,
+  onEdit,
 }: {
   subtask: SubtaskDto;
   onDelete: () => void;
+  onEdit: () => void;
 }) {
   const tone = subtaskStatusTone(subtask.status);
   const isDone = (() => {
@@ -1232,6 +1403,14 @@ function SubtaskRow({
         </span>
         <button
           type="button"
+          className="plan-task-action plan-task-action--sm plan-task-action--edit"
+          title="Edit subtask"
+          onClick={onEdit}
+        >
+          <span className="material-symbols-outlined">edit</span>
+        </button>
+        <button
+          type="button"
           className="plan-task-action plan-task-action--sm"
           title="Delete subtask"
           onClick={onDelete}
@@ -1257,21 +1436,34 @@ function InlineSubtaskForm({
 }) {
   const [title, setTitle] = useState("");
   const [estimatedMinutes, setEstimatedMinutes] = useState("");
-  const [status, setStatus] = useState("todo");
+  const [status, setStatus] = useState("ToDo");
+  /** Lỗi validate số phút (tối thiểu 10 phút). */
+  const [localError, setLocalError] = useState<string | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
+
+    // Số phút tối thiểu 10 (xem `minutes-validation.ts`).
+    const minutesError = validateEstimatedMinutes("Minutes", estimatedMinutes);
+    if (minutesError) {
+      setLocalError(minutesError);
+      return;
+    }
+    setLocalError(null);
+
     onSubmit({
       title: title.trim(),
       estimatedMinutes: estimatedMinutes ? parseInt(estimatedMinutes, 10) : 0,
-      orderIndex: 0,
+      // Backend yêu cầu orderIndex >= 1. Giá trị cuối cùng được tính lại
+      // trong handleCreateSubtask (max(orderIndex hiện có) + 1).
+      orderIndex: 1,
       status,
     });
   }
 
   return (
-    <form className="plan-subtask-form" onSubmit={handleSubmit}>
+    <form className="plan-subtask-form" onSubmit={handleSubmit} noValidate>
       <div className="plan-subtask-form-row">
         <input
           type="text"
@@ -1286,20 +1478,24 @@ function InlineSubtaskForm({
           type="number"
           className="plan-input plan-input--sm"
           placeholder="Minutes"
-          min="0"
+          min={MIN_ESTIMATED_MINUTES}
+          step={5}
           value={estimatedMinutes}
-          onChange={(e) => setEstimatedMinutes(e.target.value)}
+          onChange={(e) => {
+            setEstimatedMinutes(e.target.value);
+            setLocalError(null);
+          }}
         />
         <select
           className="plan-input plan-input--sm"
           value={status}
           onChange={(e) => setStatus(e.target.value)}
         >
-          <option value="todo">todo</option>
-          <option value="scheduled">scheduled</option>
-          <option value="inprogress">inprogress</option>
-          <option value="done">done</option>
-          <option value="skipped">skipped</option>
+          <option value="ToDo">ToDo</option>
+          <option value="Scheduled">Scheduled</option>
+          <option value="InProgress">InProgress</option>
+          <option value="Done">Done</option>
+          <option value="Skipped">Skipped</option>
         </select>
         <button type="submit" className="plan-btn plan-btn--primary" disabled={loading || !title.trim()}>
           {loading ? "…" : "Add"}
@@ -1308,431 +1504,13 @@ function InlineSubtaskForm({
           Cancel
         </button>
       </div>
-    </form>
-  );
-}
-
-/* ============================================================
- * CreateTaskModal
- * ============================================================ */
-function CreateTaskModal({
-  onClose,
-  onSubmit,
-  submitting,
-  error,
-  milestones,
-  domains,
-  onCreateMilestone,
-}: {
-  onClose: () => void;
-  onSubmit: (data: CreateTaskRequest) => void;
-  submitting: boolean;
-  error: string | null;
-  milestones: MilestoneDto[];
-  domains: DomainDto[];
-  onCreateMilestone: () => void;
-}) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [taskType, setTaskType] = useState("Flexible");
-  const [status, setStatus] = useState("ToDo");
-  const [milestoneId, setMilestoneId] = useState<string>(milestones[0]?.id ?? "");
-  const [domainId, setDomainId] = useState<string>(""); // "" = null khi submit
-  // Custom dropdown Domain state
-  const [domainOpen, setDomainOpen] = useState(false);
-  const [domainQuery, setDomainQuery] = useState("");
-  const domainComboRef = useRef<HTMLDivElement | null>(null);
-  // Tên domain đang được chọn (dùng để hiển thị nút toggle + clear)
-  const selectedDomainName = domains.find((d) => d.id === domainId)?.name ?? "";
-  // Danh sách domain đã lọc theo query
-  const filteredDomains = useMemo(() => {
-    const q = domainQuery.trim().toLowerCase();
-    if (!q) return domains;
-    return domains.filter((d) => d.name.toLowerCase().includes(q));
-  }, [domains, domainQuery]);
-  const [deadline, setDeadline] = useState("");
-  const [estimatedMinutes, setEstimatedMinutes] = useState("");
-  const [fixedStart, setFixedStart] = useState("");
-  const [fixedEnd, setFixedEnd] = useState("");
-
-  const hasMilestone = milestones.length > 0;
-
-  /**
-   * datetime-local trả về "YYYY-MM-DDTHH:mm" (không có timezone, không có millis).
-   * BE Swagger yêu cầu ISO 8601 đầy đủ kiểu "2026-10-16T05:58:27.043Z" — UTC.
-   * → convert sang UTC ISO 8601 trước khi gửi.
-   */
-  // Click-outside để đóng dropdown Domain
-  useEffect(() => {
-    if (!domainOpen) return;
-    function onDown(e: MouseEvent) {
-      const el = domainComboRef.current;
-      if (el && !el.contains(e.target as Node)) {
-        setDomainOpen(false);
-        setDomainQuery("");
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [domainOpen]);
-
-  function toUtcIso(local: string): string | null {
-    if (!local) return null;
-    const d = new Date(local);
-    if (isNaN(d.getTime())) return null;
-    return d.toISOString();
-  }
-
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!title.trim()) return;
-    if (!hasMilestone) return; // guard: chặn submit khi chưa có milestone
-    const payload: CreateTaskRequest = {
-      title: title.trim(),
-      description: description.trim() || undefined,
-      taskType,
-      status,
-      milestoneId: milestoneId || null,
-      domainId: domainId || null, // Manual decompose: optional, null nếu không chọn
-      deadline: toUtcIso(deadline),
-      estimatedMinutes: estimatedMinutes ? parseInt(estimatedMinutes, 10) : 0,
-      // Manual decompose: không phải AI estimate — bỏ field
-      fixedStart: taskType === "Fixed" ? toUtcIso(fixedStart) : null,
-      fixedEnd: taskType === "Fixed" ? toUtcIso(fixedEnd) : null,
-    };
-    onSubmit(payload);
-  }
-
-  return (
-    <div className="plan-modal-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="plan-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div className="plan-modal-head">
-          <div>
-            <span className="plan-modal-eyebrow">New task</span>
-            <h2 className="plan-modal-title" id="modal-title">Create task</h2>
-          </div>
-          <button type="button" className="plan-modal-close" onClick={onClose} aria-label="Close">
-            <span className="material-symbols-outlined">close</span>
-          </button>
+      {localError && (
+        <div className="plan-form-error">
+          <span className="material-symbols-outlined">error</span>
+          {localError}
         </div>
-
-        <form className="plan-form" onSubmit={handleSubmit}>
-          <div className="plan-field">
-            <label className="plan-label" htmlFor="task-title">Title *</label>
-            <input
-              id="task-title"
-              type="text"
-              className="plan-input"
-              placeholder="e.g. Design login screen"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-
-          <div className="plan-field">
-            <label className="plan-label" htmlFor="task-desc">Description</label>
-            <textarea
-              id="task-desc"
-              className="plan-input plan-input--textarea"
-              placeholder="Optional details…"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={3}
-            />
-          </div>
-
-          {!hasMilestone && (
-            <div className="plan-milestone-required">
-              <span className="material-symbols-outlined">flag</span>
-              <div>
-                <strong>Create a milestone first.</strong>
-                <p>Tasks need to belong to a milestone (phase) of the project.</p>
-              </div>
-              <button
-                type="button"
-                className="plan-btn plan-btn--primary plan-btn--sm"
-                onClick={onCreateMilestone}
-              >
-                <span className="material-symbols-outlined plan-btn-icon">add</span>
-                New milestone
-              </button>
-            </div>
-          )}
-
-          <div className="plan-field-row">
-            <div className="plan-field">
-              <label className="plan-label" htmlFor="task-milestone">Milestone *</label>
-              <select
-                id="task-milestone"
-                className="plan-input"
-                value={milestoneId}
-                onChange={(e) => setMilestoneId(e.target.value)}
-                disabled={!hasMilestone}
-                required
-              >
-                {hasMilestone ? (
-                  milestones.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      #{m.orderIndex} — {m.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">— No milestones yet —</option>
-                )}
-              </select>
-            </div>
-          </div>
-
-          <div className="plan-field">
-            <label className="plan-label" htmlFor="task-domain">
-              Domain <span className="plan-label-optional">(optional)</span>
-            </label>
-
-            {/* Custom searchable dropdown */}
-            <div
-              className={`plan-domain-combo ${domainOpen ? "is-open" : ""}`}
-              ref={domainComboRef}
-            >
-              <button
-                type="button"
-                id="task-domain"
-                className="plan-input plan-domain-trigger"
-                onClick={() => {
-                  setDomainOpen(!domainOpen);
-                  setDomainQuery("");
-                }}
-                disabled={domains.length === 0}
-              >
-                <span
-                  className={
-                    selectedDomainName
-                      ? "plan-domain-trigger__value"
-                      : "plan-domain-trigger__placeholder"
-                  }
-                >
-                  {selectedDomainName || "— No domain —"}
-                </span>
-                <span className="plan-domain-trigger__icons">
-                  {selectedDomainName && (
-                    <span
-                      className="plan-domain-trigger__icon"
-                      role="button"
-                      aria-label="Clear domain"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDomainId("");
-                        setDomainQuery("");
-                      }}
-                    >
-                      <span className="material-symbols-outlined">close</span>
-                    </span>
-                  )}
-                  <span className="plan-domain-trigger__icon">
-                    <span className="material-symbols-outlined">
-                      {domainOpen ? "expand_less" : "expand_more"}
-                    </span>
-                  </span>
-                </span>
-              </button>
-
-              {domainOpen && (
-                <div className="plan-domain-popover" role="listbox">
-                  <div className="plan-domain-search">
-                    <span className="material-symbols-outlined">search</span>
-                    <input
-                      type="text"
-                      autoFocus
-                      placeholder="Search domains…"
-                      value={domainQuery}
-                      onChange={(e) => setDomainQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Escape") {
-                          setDomainOpen(false);
-                          setDomainQuery("");
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="plan-domain-list">
-                    {filteredDomains.length === 0 ? (
-                      <div className="plan-domain-empty">
-                        {domains.length === 0
-                          ? "No domains available"
-                          : `No match for “${domainQuery}”`}
-                      </div>
-                    ) : (
-                      filteredDomains.map((d) => (
-                        <button
-                          type="button"
-                          key={d.id}
-                          className={`plan-domain-option ${
-                            d.id === domainId ? "is-selected" : ""
-                          }`}
-                          onClick={() => {
-                            setDomainId(d.id);
-                            setDomainQuery("");
-                            setDomainOpen(false);
-                          }}
-                          role="option"
-                          aria-selected={d.id === domainId}
-                        >
-                          <span className="plan-domain-option__check">
-                            {d.id === domainId ? (
-                              <span className="material-symbols-outlined">
-                                check
-                              </span>
-                            ) : null}
-                          </span>
-                          <span className="plan-domain-option__name">
-                            {d.name}
-                          </span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                  <div className="plan-domain-foot">
-                    {filteredDomains.length}/{domains.length} domains
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {domains.length === 0 && (
-              <span className="plan-field-hint">No domains available — leave empty.</span>
-            )}
-          </div>
-
-          <div className="plan-field-row">
-            <div className="plan-field">
-              <label className="plan-label" htmlFor="task-type">Task type</label>
-              <select
-                id="task-type"
-                className="plan-input"
-                value={taskType}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setTaskType(v);
-                  // Đổi sang flexible: xoá luôn start/end trong state
-                  // (payload khi submit vốn đã trả null, nhưng reset để UX sạch)
-                  if (v === "flexible") {
-                    setFixedStart("");
-                    setFixedEnd("");
-                  }
-                }}
-              >
-                <option value="Flexible">Flexible</option>
-                <option value="Fixed">Fixed</option>
-              </select>
-            </div>
-
-            <div className="plan-field">
-              <label className="plan-label" htmlFor="task-status">Status</label>
-              <select
-                id="task-status"
-                className="plan-input"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-              >
-                <option value="ToDo">ToDo</option>
-                <option value="Scheduled">Scheduled</option>
-                <option value="InProgress">InProgress</option>
-                <option value="Done">Done</option>
-                <option value="Skipped">Skipped</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="plan-field-row">
-            <div className="plan-field">
-              <label className="plan-label" htmlFor="task-deadline">Deadline</label>
-              <input
-                id="task-deadline"
-                type="datetime-local"
-                className="plan-input"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-              />
-            </div>
-
-            <div className="plan-field">
-              <label className="plan-label" htmlFor="task-mins">Est. minutes</label>
-              <input
-                id="task-mins"
-                type="number"
-                className="plan-input"
-                placeholder="e.g. 120"
-                min="0"
-                value={estimatedMinutes}
-                onChange={(e) => setEstimatedMinutes(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {taskType === "Fixed" && (
-            <div className="plan-field-row">
-              <div className="plan-field">
-                <label className="plan-label" htmlFor="task-fixed-start">
-                  Fixed start *
-                </label>
-                <input
-                  id="task-fixed-start"
-                  type="datetime-local"
-                  className="plan-input"
-                  value={fixedStart}
-                  onChange={(e) => setFixedStart(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="plan-field">
-                <label className="plan-label" htmlFor="task-fixed-end">
-                  Fixed end *
-                </label>
-                <input
-                  id="task-fixed-end"
-                  type="datetime-local"
-                  className="plan-input"
-                  value={fixedEnd}
-                  onChange={(e) => setFixedEnd(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="plan-form-error">
-              <span className="material-symbols-outlined">error</span>
-              {error}
-            </div>
-          )}
-
-          <div className="plan-form-actions">
-            <button type="button" className="plan-btn plan-btn--ghost" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="plan-btn plan-btn--primary"
-              disabled={submitting || !title.trim() || !hasMilestone || (taskType === "Fixed" && (!fixedStart || !fixedEnd))}
-            >
-              {submitting ? (
-                <>
-                  <span className="material-symbols-outlined plan-state-icon--spin">progress_activity</span>
-                  Creating…
-                </>
-              ) : (
-                <>
-                  <span className="material-symbols-outlined">add</span>
-                  Create task
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      )}
+    </form>
   );
 }
 
@@ -1896,6 +1674,8 @@ function CreateMilestoneModal({
   const [orderIndex, setOrderIndex] = useState<string>(String(Math.max(1, existingCount + 1)));
   const [dueDate, setDueDate] = useState("");
   const [status, setStatus] = useState<MilestoneStatus>("Planned");
+  /** Lỗi validate nội bộ (chưa gửi BE) — hiện ngay dưới field. */
+  const [localError, setLocalError] = useState<string | null>(null);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1903,6 +1683,15 @@ function CreateMilestoneModal({
     if (!trimmed) return;
     const order = parseInt(orderIndex, 10);
     if (!Number.isFinite(order) || order < 1) return;
+
+    // Due date phải ở tương lai (không nhận ngày quá khứ).
+    const dateError = validateNotPast("Due date", dueDate);
+    if (dateError) {
+      setLocalError(dateError);
+      return;
+    }
+    setLocalError(null);
+
     onSubmit({
       name: trimmed,
       orderIndex: order,
@@ -1960,32 +1749,30 @@ function CreateMilestoneModal({
                 id="ms-due"
                 type="date"
                 className="plan-input"
+                min={todayDateInputValue()}
                 value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
+                onChange={(e) => {
+                  setDueDate(e.target.value);
+                  setLocalError(null);
+                }}
               />
             </div>
           </div>
 
-          <div className="plan-field">
-            <label className="plan-label" htmlFor="ms-status">Status</label>
-            <select
-              id="ms-status"
-              className="plan-input"
-              value={status}
-              onChange={(e) => setStatus(e.target.value as MilestoneStatus)}
-            >
-              <option value="Planned">Planned</option>
-              <option value="InProgress">InProgress</option>
-              <option value="Delivered">Delivered</option>
-              <option value="InRevision">InRevision</option>
-              <option value="Approved">Approved</option>
-            </select>
-          </div>
+          <MilestoneStatusSelect
+            id="ms-status"
+            className="plan-field"
+            labelClassName="plan-label"
+            selectClassName="plan-input"
+            label="Status"
+            value={status}
+            onChange={(value) => setStatus(value as MilestoneStatus)}
+          />
 
-          {error && (
+          {(localError || error) && (
             <div className="plan-form-error">
               <span className="material-symbols-outlined">error</span>
-              {error}
+              {localError || error}
             </div>
           )}
 

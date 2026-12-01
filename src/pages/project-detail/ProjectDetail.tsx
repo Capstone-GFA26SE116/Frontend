@@ -31,6 +31,16 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
+import {
+  firstError,
+  todayDateInputValue,
+  validateNotPast,
+  validateOrder,
+} from "../../lib/date-validation";
+import { TaskModal, type TaskModalValue } from "../../components/task-modal/TaskModal";
+import { SubtaskModal, type SubtaskModalValue } from "../../components/task-modal/SubtaskModal";
+import { MilestoneStatusSelect } from "../../components/MilestoneStatusSelect";
+import { milestoneStatusDescription } from "../../lib/milestone-status";
 import "./project-detail.css";
 
 /**
@@ -60,7 +70,6 @@ type EditTarget =
  *   5. Milestones preview (key phases + "View all")
  *   6. Tasks preview (collapsible with subtasks)
  *   7. Two direction cards (Planning / Execution)
- *   8. Footer (client card + createdAt)
  *
  * Theme: aligned with the Projects page (Cognitive Minimalist Dark).
  */
@@ -158,6 +167,12 @@ export function ProjectDetailPage() {
    *   - `subtask`   → PUT /api/subtasks/{id}
    */
   const [editing, setEditing] = useState<EditTarget | null>(null);
+
+  /* Trạng thái submit + lỗi của modal edit task / subtask. */
+  const [taskEditSubmitting, setTaskEditSubmitting] = useState(false);
+  const [taskEditError, setTaskEditError] = useState<string | null>(null);
+  const [subtaskEditSubmitting, setSubtaskEditSubmitting] = useState(false);
+  const [subtaskEditError, setSubtaskEditError] = useState<string | null>(null);
 
   // Lazy-load subtasks for a task (only first time)
   function loadSubtasks(taskId: string) {
@@ -507,22 +522,27 @@ export function ProjectDetailPage() {
    *
    * ⚠️ BE dùng **partial update** → chỉ gửi trường thực sự đổi.
    */
-  async function handleSaveTask(body: {
-    title: string;
-    description: string;
-    taskType: string;
-    status: string;
-    domainId: string | null;
-    milestoneId: string | null;
-    deadline: string | null;
-    estimatedMinutes: number;
-    aiEstimatedMinutes: number;
-    fixedStart: string | null;
-    fixedEnd: string | null;
-  }) {
+  async function handleSaveTask(value: TaskModalValue) {
     if (!editing || editing.kind !== "task") return;
-    const res = await updateTask(editing.item.id, body);
+    setTaskEditSubmitting(true);
+    setTaskEditError(null);
+    const res = await updateTask(editing.item.id, {
+      title: value.title,
+      description: value.description,
+      taskType: value.taskType,
+      status: value.status,
+      domainId: value.domainId,
+      milestoneId: value.milestoneId,
+      deadline: value.deadline,
+      estimatedMinutes: value.estimatedMinutes,
+      aiEstimatedMinutes: value.aiEstimatedMinutes ?? 0,
+      // Task "Flexible" không có fixed window → luôn gửi null.
+      fixedStart: value.fixedStart,
+      fixedEnd: value.fixedEnd,
+    });
+    setTaskEditSubmitting(false);
     if (!res.ok) {
+      setTaskEditError(res.error ?? "Failed to update task");
       showApiError(res, "update this task");
       return;
     }
@@ -534,23 +554,24 @@ export function ProjectDetailPage() {
   /**
    * Lưu subtask đã sửa → `PUT /api/subtasks/{subtaskId}`.
    */
-  async function handleSaveSubtask(body: {
-    title: string;
-    description: string | null;
-    estimatedMinutes: number;
-    orderIndex: number;
-    status: string;
-  }) {
+  async function handleSaveSubtask(value: SubtaskModalValue) {
     if (!editing || editing.kind !== "subtask") return;
+    setSubtaskEditSubmitting(true);
+    setSubtaskEditError(null);
     /*
      * ⚠️ `CreateSubtaskRequest.description` là `string | undefined` (KHÔNG
      * nhận `null`) → chuẩn hoá null thành undefined trước khi gửi.
      */
     const res = await updateSubtask(editing.item.id, {
-      ...body,
-      description: body.description ?? undefined,
+      title: value.title,
+      description: value.description,
+      estimatedMinutes: value.estimatedMinutes,
+      orderIndex: value.orderIndex,
+      status: value.status,
     });
+    setSubtaskEditSubmitting(false);
     if (!res.ok) {
+      setSubtaskEditError(res.error ?? "Failed to update subtask");
       showApiError(res, "update this subtask");
       return;
     }
@@ -733,19 +754,23 @@ export function ProjectDetailPage() {
           />
         )}
         {editing?.kind === "task" && (
-          <EditTaskModal
+          <TaskModal
             task={editing.item}
             milestones={milestones}
             domains={domains}
+            submitting={taskEditSubmitting}
+            error={taskEditError}
             onClose={() => setEditing(null)}
-            onSave={handleSaveTask}
+            onSubmit={handleSaveTask}
           />
         )}
         {editing?.kind === "subtask" && (
-          <EditSubtaskModal
+          <SubtaskModal
             subtask={editing.item}
+            submitting={subtaskEditSubmitting}
+            error={subtaskEditError}
             onClose={() => setEditing(null)}
-            onSave={handleSaveSubtask}
+            onSubmit={handleSaveSubtask}
           />
         )}
 
@@ -1065,56 +1090,7 @@ function ProjectDetailBody({
         </div>
       </section>
 
-      {/* Footer metadata */}
-      <footer className="pd-foot">
-        <div className="pd-foot-card">
-          {project.client ? (
-            <>
-              <span className="pd-foot-avatar" aria-hidden="true">
-                {project.client.name.trim().charAt(0).toUpperCase()}
-              </span>
-              <div className="pd-foot-info">
-                <span className="pd-foot-label">Client</span>
-                <span className="pd-foot-name">{project.client.name}</span>
-                {(project.client.contactEmail || project.client.phone) && (
-                  <span className="pd-foot-meta">
-                    {[project.client.contactEmail, project.client.phone]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <span
-                className="pd-foot-avatar pd-foot-avatar--empty"
-                aria-hidden="true"
-              >
-                <span className="material-symbols-outlined">person_off</span>
-              </span>
-              <div className="pd-foot-info">
-                <span className="pd-foot-label">Client</span>
-                <span className="pd-foot-name">Internal / None</span>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="pd-foot-card">
-          <span className="pd-foot-avatar pd-foot-avatar--meta" aria-hidden="true">
-            <span className="material-symbols-outlined">history</span>
-          </span>
-          <div className="pd-foot-info">
-            <span className="pd-foot-label">Created</span>
-            <span className="pd-foot-name">{formatDateTime(project.createdAt)}</span>
-            <span className="pd-foot-meta">
-              id <code>{project.id}</code>
-            </span>
-          </div>
-        </div>
-      </footer>
-    </article>
+      </article>
   );
 }
 
@@ -1267,7 +1243,12 @@ function MilestonesPreview({
                     {m.name}
                   </span>
                   <div className="pd-ms-meta">
-                    <span className={`pd-ms-status pd-ms-status--${tone}`}>
+                    <span
+                      className={`pd-ms-status pd-ms-status--${tone}`}
+                      title={
+                        milestoneStatusDescription(m.status) || undefined
+                      }
+                    >
                       <span className="pd-ms-status-dot" aria-hidden="true" />
                       {prettyMilestoneStatus(m.status)}
                     </span>
@@ -2030,19 +2011,6 @@ function formatDate(iso: string): string {
   });
 }
 
-function formatDateTime(iso: string): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 function computeTimeline(startIso: string, deadlineIso: string) {
   const start = new Date(startIso);
   const end = new Date(deadlineIso);
@@ -2202,8 +2170,17 @@ function EditProjectModal({
       setError("Deadline is required.");
       return;
     }
-    if (new Date(deadline) < new Date(startDate)) {
-      setError("The deadline must be on or after the start date.");
+    /*
+     * Validate thời gian: startDate / deadline phải ở tương lai,
+     * và deadline phải >= startDate.
+     */
+    const dateError = firstError(
+      validateNotPast("Start date", startDate),
+      validateNotPast("Deadline", deadline),
+      validateOrder("Deadline", deadline, "start date", startDate),
+    );
+    if (dateError) {
+      setError(dateError);
       return;
     }
 
@@ -2249,7 +2226,7 @@ function EditProjectModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="pd-modal-body">
             <label className="pd-field">
               <span className="pd-label">Name</span>
@@ -2282,6 +2259,7 @@ function EditProjectModal({
                 <input
                   className="pd-input"
                   type="date"
+                  min={todayDateInputValue()}
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
                   disabled={submitting}
@@ -2293,6 +2271,7 @@ function EditProjectModal({
                 <input
                   className="pd-input"
                   type="date"
+                  min={todayDateInputValue()}
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
                   disabled={submitting}
@@ -2392,13 +2371,6 @@ function isOpenTasksError(err: {
  * API: PUT /api/milestones/{milestoneId}
  * Body: { name, orderIndex, dueDate, status, revisionCount }
  * ============================================================ */
-const MILESTONE_STATUS_OPTIONS = [
-  "Planned",
-  "InProgress",
-  "Delivered",
-  "InRevision",
-  "Approved",
-] as const;
 
 function EditMilestoneModal({
   milestone,
@@ -2453,6 +2425,12 @@ function EditMilestoneModal({
       setError("Revision count must be a number greater than or equal to 0.");
       return;
     }
+    // Due date phải ở tương lai (không nhận ngày quá khứ).
+    const dateError = validateNotPast("Due date", dueDate);
+    if (dateError) {
+      setError(dateError);
+      return;
+    }
 
     setSubmitting(true);
     await onSave({
@@ -2495,7 +2473,7 @@ function EditMilestoneModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="pd-modal-body">
             <label className="pd-field">
               <span className="pd-label">Name</span>
@@ -2529,6 +2507,7 @@ function EditMilestoneModal({
                 <input
                   className="pd-input"
                   type="date"
+                  min={todayDateInputValue()}
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   disabled={submitting}
@@ -2537,21 +2516,16 @@ function EditMilestoneModal({
             </div>
 
             <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Status</span>
-                <select
-                  className="pd-input"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  disabled={submitting}
-                >
-                  {MILESTONE_STATUS_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <MilestoneStatusSelect
+                id="pd-ms-status"
+                className="pd-field"
+                labelClassName="pd-label"
+                selectClassName="pd-input"
+                label="Status"
+                value={status}
+                onChange={setStatus}
+                disabled={submitting}
+              />
 
               <label className="pd-field">
                 <span className="pd-label">Revision count</span>
@@ -2566,573 +2540,6 @@ function EditMilestoneModal({
                 />
               </label>
             </div>
-
-            {error && (
-              <p className="pd-field-error" role="alert">
-                <span className="material-symbols-outlined">error</span>
-                {error}
-              </p>
-            )}
-          </div>
-
-          <div className="pd-modal-actions">
-            <button
-              type="button"
-              className="pd-btn pd-btn--ghost"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="pd-btn pd-btn--primary"
-              disabled={submitting}
-            >
-              {submitting ? (
-                <>
-                  <span className="material-symbols-outlined pd-btn-icon pd-spin">
-                    progress_activity
-                  </span>
-                  <span>Saving…</span>
-                </>
-              ) : (
-                <>
-                  <span className="material-symbols-outlined pd-btn-icon">check</span>
-                  <span>Save changes</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================
- * EditTaskModal — sửa task
- * ------------------------------------------------------------
- * API: PUT /api/tasks/{taskId}
- * Body: { title, description, taskType, status, domainId, milestoneId,
- *         deadline, estimatedMinutes, aiEstimatedMinutes,
- *         fixedStart, fixedEnd }
- * ============================================================ */
-const TASK_STATUS_OPTIONS = [
-  "ToDo",
-  "Scheduled",
-  "InProgress",
-  "Done",
-  "Skipped",
-] as const;
-
-const TASK_TYPE_OPTIONS = ["Flexible", "Fixed"] as const;
-
-function EditTaskModal({
-  task,
-  milestones,
-  domains,
-  onClose,
-  onSave,
-}: {
-  task: TaskDto;
-  milestones: MilestoneDto[];
-  domains: DomainDto[];
-  onClose: () => void;
-  onSave: (body: {
-    title: string;
-    description: string;
-    taskType: string;
-    status: string;
-    domainId: string | null;
-    milestoneId: string | null;
-    deadline: string | null;
-    estimatedMinutes: number;
-    aiEstimatedMinutes: number;
-    fixedStart: string | null;
-    fixedEnd: string | null;
-  }) => Promise<void>;
-}) {
-  const [title, setTitle] = useState(task.title ?? "");
-  const [description, setDescription] = useState(task.description ?? "");
-  const [taskType, setTaskType] = useState(task.taskType ?? "Flexible");
-  const [status, setStatus] = useState(task.status ?? "ToDo");
-  const [domainId, setDomainId] = useState(task.domainId ?? "");
-  const [milestoneId, setMilestoneId] = useState(task.milestoneId ?? "");
-  const [deadline, setDeadline] = useState(toDateInput(task.deadline));
-  const [estimatedMinutes, setEstimatedMinutes] = useState(
-    String(task.estimatedMinutes ?? 0),
-  );
-  const [aiEstimatedMinutes, setAiEstimatedMinutes] = useState(
-    String(task.aiEstimatedMinutes ?? 0),
-  );
-  const [fixedStart, setFixedStart] = useState(toDateInput(task.fixedStart));
-  const [fixedEnd, setFixedEnd] = useState(toDateInput(task.fixedEnd));
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !submitting) onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [submitting, onClose]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (submitting) return;
-    setError(null);
-
-    const trimmed = title.trim();
-    if (!trimmed) {
-      setError("Task title is required.");
-      return;
-    }
-    const est = parseInt(estimatedMinutes, 10);
-    if (!Number.isFinite(est) || est < 0) {
-      setError("Estimated minutes must be a number greater than or equal to 0.");
-      return;
-    }
-    const aiEst = parseInt(aiEstimatedMinutes, 10);
-    if (!Number.isFinite(aiEst) || aiEst < 0) {
-      setError("AI estimated minutes must be a number greater than or equal to 0.");
-      return;
-    }
-    if (fixedStart && fixedEnd && new Date(fixedEnd) < new Date(fixedStart)) {
-      setError("The fixed end time must be after the fixed start time.");
-      return;
-    }
-
-    setSubmitting(true);
-    await onSave({
-      title: trimmed,
-      description: description.trim(),
-      taskType,
-      status,
-      domainId: domainId || null,
-      milestoneId: milestoneId || null,
-      deadline: deadline ? new Date(deadline).toISOString() : null,
-      estimatedMinutes: est,
-      aiEstimatedMinutes: aiEst,
-      fixedStart: fixedStart ? new Date(fixedStart).toISOString() : null,
-      fixedEnd: fixedEnd ? new Date(fixedEnd).toISOString() : null,
-    });
-    setSubmitting(false);
-  }
-
-  return (
-    <div
-      className="pd-modal-backdrop"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
-      }}
-    >
-      <div
-        className="pd-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Edit task"
-      >
-        <div className="pd-modal-head">
-          <div>
-            <span className="pd-section-eyebrow">Edit task</span>
-            <h2 className="pd-modal-title">Update task details</h2>
-          </div>
-          <button
-            type="button"
-            className="pd-icon-btn pd-icon-btn--sm"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close"
-          >
-            <span className="material-symbols-outlined">close</span>
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div className="pd-modal-body">
-            <label className="pd-field">
-              <span className="pd-label">Title</span>
-              <input
-                className="pd-input"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Task title"
-                disabled={submitting}
-                autoFocus
-              />
-            </label>
-
-            <label className="pd-field">
-              <span className="pd-label">Description</span>
-              <textarea
-                className="pd-input pd-input--textarea"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What needs to be done"
-                rows={3}
-                disabled={submitting}
-              />
-            </label>
-
-            <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Task type</span>
-                <select
-                  className="pd-input"
-                  value={taskType}
-                  onChange={(e) => setTaskType(e.target.value)}
-                  disabled={submitting}
-                >
-                  {TASK_TYPE_OPTIONS.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="pd-field">
-                <span className="pd-label">Status</span>
-                <select
-                  className="pd-input"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                  disabled={submitting}
-                >
-                  {TASK_STATUS_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Milestone</span>
-                <select
-                  className="pd-input"
-                  value={milestoneId}
-                  onChange={(e) => setMilestoneId(e.target.value)}
-                  disabled={submitting}
-                >
-                  <option value="">— None —</option>
-                  {milestones.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="pd-field">
-                <span className="pd-label">Domain</span>
-                <select
-                  className="pd-input"
-                  value={domainId}
-                  onChange={(e) => setDomainId(e.target.value)}
-                  disabled={submitting}
-                >
-                  <option value="">— None —</option>
-                  {domains.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <label className="pd-field">
-              <span className="pd-label">Deadline</span>
-              <input
-                className="pd-input"
-                type="date"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                disabled={submitting}
-              />
-            </label>
-
-            <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Estimated minutes</span>
-                <input
-                  className="pd-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={estimatedMinutes}
-                  onChange={(e) => setEstimatedMinutes(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-
-              <label className="pd-field">
-                <span className="pd-label">AI estimated minutes</span>
-                <input
-                  className="pd-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={aiEstimatedMinutes}
-                  onChange={(e) => setAiEstimatedMinutes(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-            </div>
-
-            <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Fixed start</span>
-                <input
-                  className="pd-input"
-                  type="date"
-                  value={fixedStart}
-                  onChange={(e) => setFixedStart(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-
-              <label className="pd-field">
-                <span className="pd-label">Fixed end</span>
-                <input
-                  className="pd-input"
-                  type="date"
-                  value={fixedEnd}
-                  onChange={(e) => setFixedEnd(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-            </div>
-
-            {error && (
-              <p className="pd-field-error" role="alert">
-                <span className="material-symbols-outlined">error</span>
-                {error}
-              </p>
-            )}
-          </div>
-
-          <div className="pd-modal-actions">
-            <button
-              type="button"
-              className="pd-btn pd-btn--ghost"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="pd-btn pd-btn--primary"
-              disabled={submitting}
-            >
-              {submitting ? (
-                <>
-                  <span className="material-symbols-outlined pd-btn-icon pd-spin">
-                    progress_activity
-                  </span>
-                  <span>Saving…</span>
-                </>
-              ) : (
-                <>
-                  <span className="material-symbols-outlined pd-btn-icon">check</span>
-                  <span>Save changes</span>
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================
- * EditSubtaskModal — sửa subtask
- * ------------------------------------------------------------
- * API: PUT /api/subtasks/{subtaskId}
- * Body: { title, description, estimatedMinutes, orderIndex, status }
- * ============================================================ */
-const SUBTASK_STATUS_OPTIONS = [
-  "ToDo",
-  "Scheduled",
-  "InProgress",
-  "Done",
-  "Skipped",
-] as const;
-
-function EditSubtaskModal({
-  subtask,
-  onClose,
-  onSave,
-}: {
-  subtask: SubtaskDto;
-  onClose: () => void;
-  onSave: (body: {
-    title: string;
-    description: string | null;
-    estimatedMinutes: number;
-    orderIndex: number;
-    status: string;
-  }) => Promise<void>;
-}) {
-  const [title, setTitle] = useState(subtask.title ?? "");
-  const [description, setDescription] = useState(subtask.description ?? "");
-  const [estimatedMinutes, setEstimatedMinutes] = useState(
-    String(subtask.estimatedMinutes ?? 0),
-  );
-  const [orderIndex, setOrderIndex] = useState(String(subtask.orderIndex ?? 0));
-  const [status, setStatus] = useState(subtask.status ?? "ToDo");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !submitting) onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [submitting, onClose]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (submitting) return;
-    setError(null);
-
-    const trimmed = title.trim();
-    if (!trimmed) {
-      setError("Subtask title is required.");
-      return;
-    }
-    const est = parseInt(estimatedMinutes, 10);
-    if (!Number.isFinite(est) || est < 0) {
-      setError("Estimated minutes must be a number greater than or equal to 0.");
-      return;
-    }
-    const order = parseInt(orderIndex, 10);
-    if (!Number.isFinite(order) || order < 0) {
-      setError("Order index must be a number greater than or equal to 0.");
-      return;
-    }
-
-    setSubmitting(true);
-    await onSave({
-      title: trimmed,
-      description: description.trim() || null,
-      estimatedMinutes: est,
-      orderIndex: order,
-      status,
-    });
-    setSubmitting(false);
-  }
-
-  return (
-    <div
-      className="pd-modal-backdrop"
-      role="presentation"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !submitting) onClose();
-      }}
-    >
-      <div
-        className="pd-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Edit subtask"
-      >
-        <div className="pd-modal-head">
-          <div>
-            <span className="pd-section-eyebrow">Edit subtask</span>
-            <h2 className="pd-modal-title">Update subtask details</h2>
-          </div>
-          <button
-            type="button"
-            className="pd-icon-btn pd-icon-btn--sm"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Close"
-          >
-            <span className="material-symbols-outlined">close</span>
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div className="pd-modal-body">
-            <label className="pd-field">
-              <span className="pd-label">Title</span>
-              <input
-                className="pd-input"
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Subtask title"
-                disabled={submitting}
-                autoFocus
-              />
-            </label>
-
-            <label className="pd-field">
-              <span className="pd-label">Description</span>
-              <textarea
-                className="pd-input pd-input--textarea"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Optional details"
-                rows={3}
-                disabled={submitting}
-              />
-            </label>
-
-            <div className="pd-field-row">
-              <label className="pd-field">
-                <span className="pd-label">Estimated minutes</span>
-                <input
-                  className="pd-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={estimatedMinutes}
-                  onChange={(e) => setEstimatedMinutes(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-
-              <label className="pd-field">
-                <span className="pd-label">Order index</span>
-                <input
-                  className="pd-input"
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={orderIndex}
-                  onChange={(e) => setOrderIndex(e.target.value)}
-                  disabled={submitting}
-                />
-              </label>
-            </div>
-
-            <label className="pd-field">
-              <span className="pd-label">Status</span>
-              <select
-                className="pd-input"
-                value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                disabled={submitting}
-              >
-                {SUBTASK_STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
 
             {error && (
               <p className="pd-field-error" role="alert">

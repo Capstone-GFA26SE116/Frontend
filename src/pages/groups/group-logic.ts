@@ -238,11 +238,11 @@ export function fmtRelativeTime(iso?: string | null): string {
   const diffMs = Date.now() - d.getTime();
   const mins = Math.round(diffMs / 60_000);
   if (mins < 1) return "vừa xong";
-  if (mins < 60) return `${mins} phút trước`;
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} giờ trước`;
+  if (hours < 24) return `${hours} h ago`;
   const days = Math.round(hours / 24);
-  if (days < 30) return `${days} ngày trước`;
+  if (days < 30) return `${days} d ago`;
   return d.toLocaleDateString("en-GB");
 }
 
@@ -351,26 +351,26 @@ export function busySourceLabel(source: string): string {
 /** Nhãn hành động trong nhật ký hoạt động. */
 export function activityActionLabel(action: string): string {
   const map: Record<string, string> = {
-    Created: "Đã tạo",
-    Updated: "Đã cập nhật",
-    Deleted: "Đã xoá",
-    StatusChanged: "Đổi trạng thái",
+  Created: "Created",
+  Updated: "Updated",
+  Deleted: "Deleted",
+  StatusChanged: "Status changed",
     Assigned: "Giao việc",
-    RoleChanged: "Đổi vai trò",
+  RoleChanged: "Role changed",
     MemberJoined: "Tham gia",
     Removed: "Bị gỡ",
     Left: "Rời nhóm",
     Invited: "Mời",
-    InvitationRevoked: "Thu hồi lời mời",
-    InvitationDeclined: "Từ chối lời mời",
+  InvitationRevoked: "Invitation revoked",
+  InvitationDeclined: "Invitation declined",
     Archived: "Lưu trữ",
     Restored: "Khôi phục",
-    Started: "Bắt đầu",
+  Started: "Started",
     Stopped: "Dừng",
-    ChangeRequested: "Đề xuất đổi giờ",
-    ChangeApproved: "Duyệt đổi giờ",
-    ChangeRejected: "Từ chối đổi giờ",
-    ChangeCancelled: "Rút đề xuất",
+  ChangeRequested: "Time change requested",
+  ChangeApproved: "Time change approved",
+  ChangeRejected: "Time change rejected",
+  ChangeCancelled: "Request withdrawn",
   };
   return map[action] ?? action ?? "—";
 }
@@ -385,10 +385,10 @@ export function activityActionLabel(action: string): string {
 export function invitationStatusLabel(status: string): string {
   const s = (status ?? "").trim();
   if (s === "Pending") return "Đang chờ";
-  if (s === "Accepted") return "Đã chấp nhận";
-  if (s === "Declined") return "Đã từ chối";
-  if (s === "Expired") return "Đã hết hạn";
-  if (s === "Revoked") return "Đã thu hồi";
+  if (s === "Accepted") return "Accepted";
+  if (s === "Declined") return "Declined";
+  if (s === "Expired") return "Expired";
+  if (s === "Revoked") return "Revoked";
   return s || "—";
 }
 

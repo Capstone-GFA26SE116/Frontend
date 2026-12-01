@@ -2,8 +2,11 @@
  * Group AI Planner — trang riêng /groups/:groupId/ai
  * ===========================================================
  *
- * Layout 3 cột (giống Project AI Chat):
- *   trái = lịch sử chat · giữa = khung chat · phải = bản nháp plan
+ * Layout 2 cột — GIỐNG HỆT Project AI Chat (`/projects/:id/execution`):
+ *   trái = khung chat (full-screen) · phải = bản nháp plan + việc nhóm
+ *
+ * Cùng design language với `project-ai-chat.css`:
+ *   canvas #101010 · hairline #3d3a39 · accent #00d992
  *
  * Scope prefix: `.gai-planner-*` (bổ sung cho `.gai-*` của group-ai.css).
  * =========================================================== */
@@ -13,16 +16,30 @@
   --gai-p-soft: #1a1a1a;
   --gai-p-hairline: #3d3a39;
   --gai-p-ink: #f2f2f2;
+  --gai-p-ink-strong: #ffffff;
   --gai-p-body: #bdbdbd;
   --gai-p-mute: #8b949e;
   --gai-p-primary: #00d992;
+  --gai-p-primary-soft: #2fd6a1;
+  --gai-p-primary-deep: #10b981;
+  --gai-p-on-primary: #101010;
   --gai-p-primary-wash: rgba(0, 217, 146, 0.1);
+  --gai-p-primary-glow: rgba(0, 217, 146, 0.45);
   --gai-p-error: #ff6b6b;
+  --gai-p-error-wash: rgba(255, 107, 107, 0.1);
+  --gai-p-r-xs: 4px;
+  --gai-p-r-sm: 6px;
+  --gai-p-r-md: 8px;
+  --gai-p-r-pill: 9999px;
+  --gai-p-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --gai-p-mono: "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono",
+    "JetBrains Mono", monospace;
 
   position: relative;
   isolation: isolate;
   color: var(--gai-p-body);
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--gai-p-sans);
+  font-feature-settings: "calt", "rlig";
   background: var(--gai-p-canvas);
   min-height: calc(100vh - 4rem);
   padding-bottom: 64px;
@@ -36,7 +53,7 @@
   background: var(--gai-p-canvas);
 }
 .gai-planner-subbar-inner {
-  max-width: 92rem;
+  max-width: 80rem;
   margin: 0 auto;
   padding: 12px 32px;
   display: flex;
@@ -54,9 +71,9 @@
   min-width: 0;
 }
 .gai-planner-crumb {
-  color: var(--gai-p-mute);
+  color: var(--gai-p-body);
   text-decoration: none;
-  transition: color 160ms ease;
+  transition: color 150ms ease;
 }
 .gai-planner-crumb:hover {
   color: var(--gai-p-ink);
@@ -64,145 +81,118 @@
 .gai-planner-crumb-current {
   color: var(--gai-p-ink);
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gai-planner-crumb-sep {
   font-size: 16px;
   color: var(--gai-p-hairline);
 }
 .gai-planner-subbar-right {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ----- Chọn cuộc chat / trạng thái / nút toolbar ----- */
+.gai-convo-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--gai-p-r-pill);
+  border: 1px solid var(--gai-p-primary-glow);
+  background: var(--gai-p-primary-wash);
+  color: var(--gai-p-primary);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.gai-convo-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--gai-p-r-pill);
+  background: var(--gai-p-primary);
+}
+.gai-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: var(--gai-p-r-sm);
+  border: 1px solid var(--gai-p-hairline);
+  background: var(--gai-p-canvas);
+  color: var(--gai-p-body);
+  font-family: var(--gai-p-sans);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.gai-toolbar-btn:hover:not(:disabled) {
+  color: var(--gai-p-primary);
+  border-color: var(--gai-p-primary);
+}
+.gai-toolbar-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.gai-toolbar-icon {
+  font-size: 18px !important;
+}
+.gai-convo-select {
+  background: var(--gai-p-canvas);
+  border: 1px solid var(--gai-p-hairline);
+  border-radius: var(--gai-p-r-sm);
+  color: var(--gai-p-body);
+  font-family: var(--gai-p-sans);
+  font-size: 13px;
+  line-height: 20px;
+  padding: 6px 8px;
+  max-width: 15rem;
+  color-scheme: dark;
+  cursor: pointer;
+}
+.gai-convo-select:hover {
+  border-color: var(--gai-p-primary);
 }
 
 /* ====== Container + grid ====== */
 .gai-planner-container {
   position: relative;
   z-index: 1;
-  max-width: 92rem;
+  max-width: 80rem;
   margin: 0 auto;
-  padding: 24px 32px 0;
+  padding: 32px 32px 0;
 }
 .gai-planner-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 20px;
+  gap: 24px;
   align-items: start;
 }
-@media (min-width: 1100px) {
+@media (min-width: 1024px) {
   .gai-planner-grid {
-    grid-template-columns: 240px minmax(0, 1fr) 400px;
-  }
-}
-@media (min-width: 1500px) {
-  .gai-planner-grid {
-    grid-template-columns: 280px minmax(0, 1fr) 460px;
+    grid-template-columns: 7fr 5fr;
   }
 }
 
-/* ====== TRÁI: lịch sử chat ====== */
-.gai-planner-history {
-  display: flex;
-  flex-direction: column;
-  background: var(--gai-p-canvas);
-  border: 1px solid var(--gai-p-hairline);
-  border-radius: 8px;
-  overflow: hidden;
-  min-width: 0;
-  /* Cao bằng khung chat → không bị "thắt eo". */
-  position: sticky;
-  top: 16px;
-}
-.gai-planner-history-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--gai-p-hairline);
-}
-.gai-planner-history-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--gai-p-mute);
-}
-.gai-planner-history-items {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 220px);
-  overflow-y: auto;
-  padding: 8px;
-  gap: 4px;
-}
-.gai-planner-history-empty {
-  margin: 0;
-  padding: 16px 10px;
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--gai-p-mute);
-}
-.gai-planner-history-item {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  font-family: inherit;
-  text-align: left;
-  color: var(--gai-p-body);
-  cursor: pointer;
-  transition: background-color 160ms ease;
-}
-.gai-planner-history-item:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-.gai-planner-history-item--on {
-  background: var(--gai-p-primary-wash);
-}
-.gai-planner-history-item-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 19px;
-  color: var(--gai-p-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gai-planner-history-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11px;
-  line-height: 15px;
-  color: var(--gai-p-mute);
-}
-.gai-planner-history-item-status {
-  padding: 1px 6px;
-  border-radius: 9999px;
-  background: var(--gai-p-primary-wash);
-  color: var(--gai-p-primary);
-  font-size: 10px;
-  text-transform: uppercase;
-}
-
-/* ====== GIỮA: khung chat ====== */
+/* ====== TRÁI: khung chat (full-screen) ====== */
 .gai-planner-stream {
   display: flex;
   flex-direction: column;
   background: var(--gai-p-canvas);
   border: 1px solid var(--gai-p-hairline);
-  border-radius: 8px;
+  border-radius: var(--gai-p-r-md);
   overflow: hidden;
   min-width: 0;
-  /* Chiều cao cố định → khung chat luôn cuộn bên trong, không đẩy trang. */
-  height: calc(100vh - 150px);
+  /* Full-screen: khung chat luôn chiếm hết chiều cao viewport. */
+  height: calc(100vh - 210px);
   min-height: 560px;
 }
 .gai-planner-stream-head {
@@ -211,7 +201,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 16px;
-  padding: 16px 20px;
+  padding: 20px 24px;
   border-bottom: 1px solid var(--gai-p-hairline);
 }
 .gai-planner-stream-title {
@@ -221,31 +211,35 @@
   min-width: 0;
 }
 .gai-planner-stream-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   width: 40px;
   height: 40px;
   flex-shrink: 0;
-  border-radius: 9999px;
-  border: 1px solid rgba(0, 217, 146, 0.35);
-  background: var(--gai-p-primary-wash);
+  border-radius: var(--gai-p-r-pill);
+  border: 1px solid var(--gai-p-primary-glow);
+  background: var(--gai-p-canvas);
   color: var(--gai-p-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.gai-planner-stream-avatar::before {
-  font-size: 20px;
+.gai-planner-stream-avatar .material-symbols-outlined {
+  font-size: 22px;
+}
+.gai-planner-stream-title-text {
+  min-width: 0;
 }
 .gai-planner-stream-h1 {
   margin: 0;
-  font-size: 16px;
-  line-height: 22px;
-  font-weight: 600;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
   color: var(--gai-p-ink);
 }
 .gai-planner-stream-sub {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 18px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--gai-p-mute);
 }
 .gai-planner-stream-tags {
@@ -254,143 +248,386 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.gai-planner-tag {
+.gai-tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
-  border-radius: 9999px;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--gai-p-r-pill);
   border: 1px solid var(--gai-p-hairline);
-  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 16px;
-  color: var(--gai-p-body);
-}
-.gai-planner-tag .material-symbols-outlined {
   font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
 }
-
-/* Transcript (phần cuộn) */
-.gai-planner-transcript {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 18px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.gai-planner-transcript::-webkit-scrollbar {
-  width: 8px;
-}
-.gai-planner-transcript::-webkit-scrollbar-track {
-  background: transparent;
-}
-.gai-planner-transcript::-webkit-scrollbar-thumb {
-  background: #2f2f2f;
-  border-radius: 9999px;
-}
-.gai-planner-transcript::-webkit-scrollbar-thumb:hover {
-  background: #3d3a39;
-}
-.gai-planner-draft-hint {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  padding: 8px 12px;
-  border: 1px dashed rgba(0, 217, 146, 0.35);
-  border-radius: 6px;
+.gai-tag--primary {
+  border-color: var(--gai-p-primary-glow);
   background: var(--gai-p-primary-wash);
-  font-size: 12.5px;
-  line-height: 18px;
   color: var(--gai-p-primary);
 }
-.gai-planner-draft-hint .material-symbols-outlined {
-  font-size: 16px;
+.gai-tag--secondary {
+  color: var(--gai-p-body);
+}
+.gai-tag-icon {
+  font-size: 14px !important;
 }
 
-/* Banner lỗi */
+/* ====== Banner ====== */
 .gai-planner-banner {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0 20px;
-  padding: 12px 16px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 107, 107, 0.35);
-  background: rgba(255, 107, 107, 0.08);
-  font-size: 13px;
-  line-height: 19px;
-}
-.gai-planner-banner--error > .material-symbols-outlined {
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  font-size: 14px;
+  line-height: 20px;
+  border-bottom: 1px solid var(--gai-p-hairline);
+  background: var(--gai-p-error-wash);
   color: var(--gai-p-error);
+}
+.gai-planner-banner .material-symbols-outlined {
+  font-size: 18px !important;
 }
 .gai-planner-banner-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 .gai-planner-banner-body strong {
   color: var(--gai-p-ink);
 }
-.gai-planner-banner-raw {
-  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  color: var(--gai-p-mute);
-  word-break: break-word;
+
+/* ====== Transcript (phần cuộn) ====== */
+.gai-planner-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  scroll-behavior: smooth;
+}
+.gai-planner-transcript::-webkit-scrollbar {
+  width: 10px;
+}
+.gai-planner-transcript::-webkit-scrollbar-track {
+  background: transparent;
+}
+.gai-planner-transcript::-webkit-scrollbar-thumb {
+  background: var(--gai-p-hairline);
+  border-radius: var(--gai-p-r-pill);
+  border: 3px solid var(--gai-p-canvas);
+}
+.gai-planner-transcript::-webkit-scrollbar-thumb:hover {
+  background: var(--gai-p-primary);
 }
 
-/* Ô nhập */
+/* ====== Bong bóng chat ====== */
+.gai-msg {
+  display: flex;
+  gap: 12px;
+}
+.gai-msg--user {
+  flex-direction: row;
+  justify-content: flex-end;
+}
+.gai-msg--ai {
+  justify-content: flex-start;
+}
+.gai-msg-col {
+  max-width: 85%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+.gai-msg-body {
+  max-width: 92%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gai-msg-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--gai-p-mute);
+}
+.gai-msg-meta--right {
+  justify-content: flex-end;
+}
+.gai-msg-meta-name {
+  color: var(--gai-p-primary);
+  font-weight: 600;
+}
+.gai-msg-meta-time {
+  font-family: var(--gai-p-mono);
+}
+.gai-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--gai-p-r-pill);
+  background: var(--gai-p-canvas);
+  border: 1px solid var(--gai-p-primary-glow);
+  color: var(--gai-p-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 20px;
+}
+.gai-avatar .material-symbols-outlined {
+  font-size: 18px;
+}
+.gai-bubble {
+  padding: 12px 16px;
+  border-radius: var(--gai-p-r-md);
+  font-size: 16px;
+  line-height: 26px;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+.gai-bubble--user {
+  background: var(--gai-p-soft);
+  border: 1px solid var(--gai-p-hairline);
+  color: var(--gai-p-ink);
+  border-top-right-radius: var(--gai-p-r-xs);
+}
+.gai-bubble--ai {
+  background: var(--gai-p-canvas);
+  border: 1px solid var(--gai-p-hairline);
+  color: var(--gai-p-body);
+  border-top-left-radius: var(--gai-p-r-xs);
+  white-space: pre-line;
+}
+
+/* Nội dung AI + nút sao chép */
+.gai-ai-content {
+  position: relative;
+}
+.gai-copy-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--gai-p-hairline);
+  border-radius: var(--gai-p-r-xs);
+  background: var(--gai-p-canvas);
+  color: var(--gai-p-mute);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.gai-ai-content:hover .gai-copy-btn,
+.gai-copy-btn:focus-visible {
+  opacity: 1;
+}
+.gai-copy-btn:hover {
+  color: var(--gai-p-primary);
+  border-color: var(--gai-p-primary);
+}
+.gai-copy-btn--done {
+  opacity: 1;
+  color: var(--gai-p-primary);
+  border-color: var(--gai-p-primary);
+}
+.gai-copy-btn .material-symbols-outlined {
+  font-size: 14px !important;
+}
+
+/* ====== Bảng ghi chú (Đã rõ / Còn thiếu / Nên hỏi thêm / Rủi ro) ====== */
+.gai-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.gai-note-block {
+  padding: 10px 12px;
+  border: 1px solid var(--gai-p-hairline);
+  border-radius: var(--gai-p-r-xs);
+  background: var(--gai-p-canvas);
+}
+.gai-note-block-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--gai-p-mute);
+  margin-bottom: 6px;
+}
+.gai-note-block-head .material-symbols-outlined {
+  font-size: 14px !important;
+}
+.gai-note-block-count {
+  margin-left: auto;
+  font-family: var(--gai-p-mono);
+  font-size: 11px;
+  color: var(--gai-p-mute);
+}
+.gai-note-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--gai-p-body);
+}
+.gai-note-block--clear {
+  border-color: var(--gai-p-primary-glow);
+}
+.gai-note-block--clear .gai-note-block-head {
+  color: var(--gai-p-primary);
+}
+.gai-note-block--missing .gai-note-block-head {
+  color: var(--gai-p-primary-soft);
+}
+.gai-note-block--questions .gai-note-block-head {
+  color: var(--gai-p-primary-soft);
+}
+.gai-note-block--risks .gai-note-block-head {
+  color: var(--gai-p-error);
+}
+
+/* ====== Typing dots ====== */
+.gai-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: var(--gai-p-r-md);
+  border: 1px solid var(--gai-p-hairline);
+  background: var(--gai-p-canvas);
+  color: var(--gai-p-primary);
+}
+.gai-typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--gai-p-r-pill);
+  background: currentColor;
+  animation: gai-typing-bounce 1s infinite ease-in-out;
+}
+.gai-typing-dot:nth-child(2) {
+  animation-delay: 120ms;
+}
+.gai-typing-dot:nth-child(3) {
+  animation-delay: 240ms;
+}
+@keyframes gai-typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+/* ====== Trạng thái rỗng ====== */
+.gai-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 48px 24px;
+  color: var(--gai-p-mute);
+  text-align: center;
+}
+.gai-empty .material-symbols-outlined {
+  font-size: 32px;
+  color: var(--gai-p-primary);
+}
+.gai-empty p {
+  margin: 0;
+  font-size: 16px;
+  line-height: 26px;
+  max-width: 34rem;
+}
+.gai-empty .gai-btn {
+  margin-top: 8px;
+}
+
+/* ====== Composer ====== */
 .gai-planner-composer {
+  padding: 16px 24px;
   border-top: 1px solid var(--gai-p-hairline);
-  padding: 14px 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 .gai-planner-input {
   width: 100%;
-  min-height: 76px;
-  max-height: 220px;
-  padding: 12px 14px;
-  border: 1px solid var(--gai-p-hairline);
-  border-radius: 6px;
+  resize: vertical;
+  min-height: 96px;
   background: var(--gai-p-soft);
+  border: 1px solid var(--gai-p-hairline);
+  border-radius: var(--gai-p-r-sm);
   color: var(--gai-p-ink);
-  font-family: inherit;
+  font-family: var(--gai-p-sans);
   font-size: 14px;
   line-height: 20px;
-  resize: vertical;
-  outline: none;
-  transition: border-color 160ms ease;
+  padding: 12px;
+  outline: 0;
+  transition: border-color 150ms ease;
 }
 .gai-planner-input:focus {
-  border-color: rgba(0, 217, 146, 0.5);
+  border-color: var(--gai-p-primary);
 }
 .gai-planner-input::placeholder {
   color: var(--gai-p-mute);
 }
 .gai-planner-input:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
 }
 .gai-planner-composer-foot {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 11px;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 16px;
   color: var(--gai-p-mute);
 }
 .gai-planner-composer-actions {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-/* ====== PHẢI: bản nháp ====== */.gai-planner-side {
+/* ====== Nút (dùng chung style với `.gai-btn` của group-ai.css) ====== */
+.gai-btn--ready {
+  border-color: var(--gai-p-primary);
+  color: var(--gai-p-primary);
+  background: var(--gai-p-primary-wash);
+}
+.gai-btn--ready:hover:not(:disabled) {
+  background: var(--gai-p-primary);
+  color: var(--gai-p-on-primary);
+}
+
+/* ====== PHẢI: cột bản nháp ====== */
+.gai-planner-side {
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -460,7 +697,7 @@
   flex: 1;
 }
 .gai-planner-card-meta {
-  font-family: "SFMono-Regular", Menlo, Consolas, monospace;
+  font-family: var(--gai-p-mono);
   font-size: 11.5px;
   line-height: 16px;
   color: var(--gai-p-mute);
@@ -562,52 +799,43 @@
   .gai-planner-side {
     position: static;
     max-height: none;
-  }
-  .gai-planner-history {
-    position: static;
-  }
-  .gai-planner-history-items {
-    max-height: 220px;
+    overflow-y: visible;
   }
   .gai-planner-stream {
     height: auto;
-    min-height: 480px;
+    min-height: 520px;
+    max-height: 80dvh;
+  }
+  .gai-planner-container,
+  .gai-planner-subbar-inner {
+    padding-inline: 16px;
+  }
+  .gai-planner-stream-h1 {
+    font-size: 20px;
+  }
+  .gai-notes {
+    grid-template-columns: 1fr;
+  }
+  .gai-planner-composer-actions {
+    flex-wrap: wrap;
+  }
+  .gai-copy-btn {
+    opacity: 1;
   }
 }
 
-.gai-planner-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  width: 100%;
-  padding: 0;
-  margin: 0;
-  list-style: none;
+@media (max-width: 640px) {
+  .gai-planner-container {
+    padding: 20px 16px 0;
+  }
+  .gai-planner-subbar-inner {
+    padding: 12px 16px;
+  }
 }
 
-.gai-planner-steps li {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: var(--gai-p-body);
-  font-size: 12px;
-}
-
-.gai-planner-steps li span {
-  display: grid;
-  place-items: center;
-  width: 21px;
-  height: 21px;
-  border-radius: 50%;
-  border: 1px solid var(--gai-p-hairline);
-  font-size: 11px;
-}
-
-.gai-planner-steps li[aria-current="step"],
-.gai-planner-steps li[aria-current="step"] span {
-  color: var(--gai-p-primary);
-  border-color: currentColor;
-}
+/* ===========================================================
+ * Phần dùng chung với các component khác của nhóm
+ * =========================================================== */
 
 .gai-planner-welcome {
   display: grid;
@@ -617,67 +845,41 @@
   min-height: 180px;
   padding: 14px;
 }
-
 .gai-planner-welcome h2 {
   margin: 0;
   color: var(--gai-p-ink);
   font-size: 19px;
 }
-
 .gai-planner-welcome p,
 .gai-group-existing {
   margin: 0;
   color: var(--gai-p-body);
   font-size: 13px;
 }
-
 .gai-group-existing summary,
 .gai-planner .gai-notes summary {
   padding-block: 6px;
   cursor: pointer;
 }
-
 .gai-task-choice {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-
 .gai-task-choice input {
   accent-color: var(--gai-p-primary);
 }
-
 .gai-planner-receipt {
   display: grid;
   justify-items: start;
   gap: 12px;
 }
-
 .gai-review-link {
   align-self: flex-start;
 }
 
-@media (max-width: 1099px) {
-  .gai-planner-container,
-  .gai-planner-subbar-inner {
-    padding-inline: 16px;
-  }
-
-  .gai-planner-stream {
-    min-height: 0;
-    max-height: 75dvh;
-  }
-
-  .gai-planner-history {
-    max-height: 138px;
-  }
-
-  .gai-planner-history-items {
-    overflow-y: auto;
-  }
-}
-
+/* ---------- Bảng công việc của nhóm ---------- */
 .gai-group-work :is(strong, dd, p) {
   overflow-wrap: anywhere;
 }

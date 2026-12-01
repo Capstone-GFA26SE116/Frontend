@@ -15,6 +15,7 @@ import {
   toGroupErrorView,
 } from "./group-errors";
 import { GroupErrorDialog } from "./GroupErrorDialog";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import "./group-slots.css";
 
 /**
@@ -44,6 +45,17 @@ export interface GroupScheduleSlotsProps {
   groupName?: string | null;
   /** Danh sách việc con để chọn slot gắn vào việc con nào. */
   subTasks?: Array<{ id: string; title: string }>;
+  /**
+   * Việc này CÓ việc con hay không (theo `subTaskCount` của BE).
+   *
+   * ⚠️ Cần riêng vì danh sách `subTasks` chỉ được nạp khi mở chi tiết việc
+   * → lúc đó BE đã biết việc có việc con và BẮT BUỘC slot phải gắn vào
+   * 1 việc con (thiếu → `400`).
+   *
+   * Nếu chỉ dựa vào `subTasks.length` thì lúc danh sách chưa nạp xong ta
+   * tưởng việc không có việc con → cho chọn "Whole task" → BE trả 400.
+   */
+  hasSubTasks?: boolean;
   /** Người được giao — mặc định gán slot cho họ. */
   assigneeId?: string | null;
   /** Người đang đăng nhập — chỉ họ mới được tạo/hủy slot của mình. */
@@ -60,6 +72,8 @@ export interface GroupScheduleSlotsProps {
     details: GroupErrorDetails;
     raw: string;
   }) => void;
+  /** Báo thành công / thông tin ra ngoài (toast của trang nhóm). */
+  onToast?: (kind: "success" | "error" | "info", title: string, detail?: string) => void;
 }
 
 /** Trạng thái slot → nhãn tiếng Anh. */
@@ -95,12 +109,14 @@ export function GroupScheduleSlots({
   taskTitle,
   groupName,
   subTasks = [],
+  hasSubTasks,
   assigneeId,
   currentUserId,
   archived = false,
   canManage = false,
   onChanged,
   onError,
+  onToast,
 }: GroupScheduleSlotsProps) {
   const [slots, setSlots] = useState<GroupScheduleSlotDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,6 +135,13 @@ export function GroupScheduleSlots({
     view: GroupErrorView;
     details: GroupErrorDetails;
     raw: string;
+  } | null>(null);
+
+  /** Slot đang chờ user xác nhận trước khi hủy. */
+  const [pendingCancel, setPendingCancel] = useState<{
+    id: string;
+    startTime: string;
+    endTime: string;
   } | null>(null);
 
   const reportError = useCallback(
@@ -158,10 +181,17 @@ export function GroupScheduleSlots({
 
   /** Mở form tạo slot. */
   function openForm() {
+    /*
+     * Mặc định chọn việc con đầu tiên khi việc CÓ việc con.
+     *
+     * ⚠️ BE bắt buộc `subTaskId` khi việc có việc con (thiếu → 400) →
+     * chọn sẵn để bấm "Add slot" là chạy được, không phải chọn tay.
+     */
+    const firstSub = subTasks[0];
     setForm({
       start: "",
       end: "",
-      subTaskId: "",
+      subTaskId: hasSubTasks || subTasks.length > 0 ? (firstSub?.id ?? "") : "",
       explanation: "",
     });
     setFormError(null);
@@ -187,15 +217,44 @@ export function GroupScheduleSlots({
       setFormError("The end time has to be after the start time.");
       return;
     }
+    /*
+     * Việc CÓ việc con → bắt buộc gắn slot vào 1 việc con.
+     *
+     * ⚠️ BE trả `400` nếu thiếu `subTaskId` → báo trước ở form cho rõ ràng
+     * thay vì để user gặp lỗi mơ hồ từ server.
+     */
+    if (hasSubTasks && !form.subTaskId) {
+      setFormError(
+        "This task has subtasks — pick one so the slot can be attached to it.",
+      );
+      return;
+    }
 
     setSaving(true);
     setFormError(null);
+    /*
+     * ⚠️ BE nhận `subTaskId` (KHÔNG phải `groupSubTaskId`) — xem
+     * `CreateGroupScheduleSlotRequest` trong `group-api.ts`.
+     *
+     * `groupSubTaskId` chỉ là field RESPONSE. Gửi sai tên → BE không bind
+     * được → việc con không được gắn vào slot → BE trả 400 "việc này có
+     * việc con" → không tạo được slot.
+     */
     const res = await createGroupScheduleSlot(groupTaskId, {
       startTime: new Date(startMs).toISOString(),
       endTime: new Date(endMs).toISOString(),
-      groupSubTaskId: form.subTaskId || null,
+      subTaskId: form.subTaskId || null,
       explanation: form.explanation.trim() || null,
-      isManualOverride: true,
+      /*
+       * ⚠️ PHẢI gửi `status` — nếu bỏ trống, BE áp mặc định `Proposed`
+       * (chờ duyệt) → slot không Start được (400) và không có đường nào
+       * mở lại được.
+       *
+       * Khớp với mọi đường tạo slot khác: `MyGroupTasks.tsx`,
+       * `GroupMyTasksPanel.tsx`, `Planning.tsx`, `Schedule.tsx`
+       * → đều gửi `status: "Approved"`.
+       */
+      status: "Approved",
     });
     setSaving(false);
 
@@ -213,17 +272,35 @@ export function GroupScheduleSlots({
     setFormOpen(false);
     await load();
     onChanged?.();
+    onToast?.("success", "Time slot added", taskTitle);
   }
 
-  /** Hủy 1 slot nhóm (dùng chung `DELETE /api/schedule-slots/{id}`). */
-  async function handleCancel(slotId: string) {
-    const res = await deleteScheduleSlot(slotId);
+  /**
+   * Hủy 1 slot nhóm (dùng chung `DELETE /api/schedule-slots/{id}`).
+   *
+   * ⚠️ Hỏi xác nhận TRƯỚC khi gọi API — không hủy ngay.
+   */
+  function handleCancel(slot: GroupScheduleSlotDto) {
+    setPendingCancel({
+      id: slot.id,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+    });
+  }
+
+  /** Xác nhận hủy slot → gọi API. */
+  async function confirmCancel() {
+    const pending = pendingCancel;
+    if (!pending) return;
+    setPendingCancel(null);
+    const res = await deleteScheduleSlot(pending.id);
     if (!res.ok) {
       reportError(res, "cancel this time slot");
       return;
     }
     await load();
     onChanged?.();
+    onToast?.("success", "Time slot cancelled", taskTitle);
   }
 
   /*
@@ -311,7 +388,7 @@ export function GroupScheduleSlots({
                     className="gdt-icon-btn gdt-icon-btn--sm"
                     title="Cancel this slot"
                     aria-label="Cancel this slot"
-                    onClick={() => void handleCancel(s.id)}
+                    onClick={() => handleCancel(s)}
                   >
                     <span className="material-symbols-outlined">close</span>
                   </button>
@@ -395,26 +472,48 @@ export function GroupScheduleSlots({
                 </div>
               </div>
 
-              {subTasks.length > 0 && (
+              {/*
+                Chọn việc con.
+                *
+                * ⚠️ Nếu việc CÓ việc con → BẮT BUỘC chọn 1 việc con (BE trả
+                * `400` "việc này có việc con" nếu thiếu). Nên:
+                *  - Không có option "Whole task" (chỉ khi việc KHÔNG có con).
+                *  - Mặc định chọn việc con đầu tiên để bấm "Add slot" được ngay.
+                *
+                * Dùng `hasSubTasks` (từ `subTaskCount` của BE) chứ không chỉ
+                * `subTasks.length` — danh sách việc con có thể chưa nạp xong.
+                */}
+              {(hasSubTasks || subTasks.length > 0) && (
                 <div className="gdt-field">
                   <label className="gdt-label" htmlFor="gsl-sub">
-                    Subtask (optional)
+                    Subtask
+                    {hasSubTasks ? "" : " (optional)"}
                   </label>
                   <select
                     id="gsl-sub"
                     className="gdt-select"
                     value={form.subTaskId}
+                    required={hasSubTasks}
                     onChange={(e) =>
                       setForm((f) => ({ ...f, subTaskId: e.target.value }))
                     }
                   >
-                    <option value="">Whole task</option>
+                    {/*
+                      Chỉ cho chọn "Whole task" khi việc KHÔNG có việc con.
+                      Nếu có việc con → BE bắt buộc `subTaskId`.
+                    */}
+                    {!hasSubTasks && <option value="">Whole task</option>}
                     {subTasks.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.title}
                       </option>
                     ))}
                   </select>
+                  {hasSubTasks && subTasks.length === 0 && (
+                    <p className="gdt-form-hint">
+                      This task has subtasks — pick one to attach the slot to.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -475,6 +574,18 @@ export function GroupScheduleSlots({
           details={localError?.details ?? null}
           rawMessage={localError?.raw || undefined}
           onClose={() => setLocalError(null)}
+        />
+      )}
+
+      {/* ---------- Hộp thoại xác nhận hủy slot (tiếng Anh) ---------- */}
+      {pendingCancel && (
+        <ConfirmDialog
+          open
+          title="Cancel this time slot?"
+          message={`The time slot on "${taskTitle}" (${fmtGroupDateTime(pendingCancel.startTime)} → ${fmtGroupDateTime(pendingCancel.endTime)}) will be cancelled. This can't be undone.`}
+          confirmLabel="Cancel slot"
+          onConfirm={() => void confirmCancel()}
+          onCancel={() => setPendingCancel(null)}
         />
       )}
     </div>

@@ -792,9 +792,21 @@
   gap: 12px;
 }
 
+/* Cột trái: dòng nhắc nhở + nút "Skip for now" */
+.onboarding-actions-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (min-width: 640px) {
   .onboarding-actions-row {
     flex-direction: row;
+  }
+
+  .onboarding-actions-left {
+    align-items: flex-start;
   }
 }
 
@@ -803,6 +815,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   min-height: 44px;
   padding: 11px 18px;
   border: none;
@@ -816,7 +829,16 @@
   transition: background 140ms ease, color 140ms ease;
 }
 
-.onboarding-skip-action:hover {
+.onboarding-skip-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.onboarding-skip-icon {
+  font-size: 18px;
+}
+
+.onboarding-skip-action:hover:not(:disabled) {
   background: var(--ob-primary-wash);
   color: var(--ob-primary);
 }

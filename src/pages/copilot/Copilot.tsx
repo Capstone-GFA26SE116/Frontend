@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import type { ChatHistoryItemDto } from "../../lib/api-client";
+import { todayDateInputValue } from "../../lib/date-validation";
 import { ChatFrame } from "./ChatFrame";
 import { ChatHistoryPanel } from "./ChatHistoryPanel";
 import { ProjectTree } from "./ProjectTree";
@@ -224,7 +225,7 @@ export function CopilotPage() {
             className="aic-modal__backdrop"
             onClick={() => setNewProjectOpen(false)}
           />
-          <form className="aic-modal__card" onSubmit={handleCreateProject}>
+          <form className="aic-modal__card" onSubmit={handleCreateProject} noValidate>
             <h2 className="aic-modal__title">Dự án mới</h2>
 
             <label className="aic-field">
@@ -243,6 +244,7 @@ export function CopilotPage() {
               <input
                 type="date"
                 className="aic-field__input"
+                min={todayDateInputValue()}
                 value={newProjectDeadline}
                 onChange={(e) => setNewProjectDeadline(e.target.value)}
               />

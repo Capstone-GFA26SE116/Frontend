@@ -1256,14 +1256,26 @@ export type GroupScheduleSlotStatus =
   | "Missed"
   | "Cancelled";
 
-/** Body của `POST /api/group-tasks/{taskId}/schedule-slots`. */
+/**
+ * Body của `POST /api/group-tasks/{taskId}/schedule-slots`.
+ *
+ * ⚠️ HợP ĐỒNG VỚI BACKEND (`GroupSlotRequestDto` trong swagger):
+ * BE nhận `subTaskId` — KHÔNG phải `groupSubTaskId`.
+ *
+ * `groupSubTaskId` chỉ tồn tại ở **RESPONSE** (`GroupSlotDto` /
+ * `ScheduleSlotDto`): đó là cách BE trả về việc con mà slot gắn vào.
+ * Nếu gửi `groupSubTaskId` trong request → BE không bind được field này →
+ * việc con không được gắn → BE kiểm tra "việc này có việc con" → trả 400
+ * ("task has subtasks") → không tạo được slot.
+ *
+ * BE cũng dùng `additionalProperties: false` → field lạ trong body có thể
+ * bị từ chối bởi bộ kiểm tra JSON nghiêm ngặt.
+ */
 export interface CreateGroupScheduleSlotRequest {
-  groupSubTaskId?: string | null;
+  /** Việc con của việc nhóm mà slot này gắn vào (null = gắn cả việc cha). */
+  subTaskId?: string | null;
   startTime: string; // ISO 8601
   endTime: string; // ISO 8601
-  originalStartTime?: string | null;
-  isManualOverride?: boolean;
-  kbiasUsed?: number;
   explanation?: string | null;
   status?: GroupScheduleSlotStatus | string;
 }

@@ -11,21 +11,21 @@ import {
 import { fmtMinutes } from "./group-ai-logic";
 
 const statusLabels: Record<string, string> = {
-  ToDo: "Cần làm",
-  Planned: "Đã lên kế hoạch",
-  InProgress: "Đang làm",
-  Done: "Hoàn thành",
-  Skipped: "Bỏ qua",
-  Delivered: "Đã bàn giao",
-  Approved: "Đã duyệt",
-  InRevision: "Đang chỉnh sửa",
+  ToDo: "To do",
+  Planned: "Planned",
+  InProgress: "In progress",
+  Done: "Done",
+  Skipped: "Skipped",
+  Delivered: "Delivered",
+  Approved: "Approved",
+  InRevision: "In revision",
 };
 
 function formatDate(value?: string | null, withTime = false) {
-  if (!value) return "Chưa đặt";
+  if (!value) return "Not set";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("vi-VN", {
+  return new Intl.DateTimeFormat("en-GB", {
     dateStyle: "short",
     ...(withTime ? { timeStyle: "short" } : {}),
     timeZone: "Asia/Ho_Chi_Minh",
@@ -62,36 +62,41 @@ export function GroupWorkPanel({
   const done = tasks.filter((task) => task.status === "Done").length;
 
   return (
-    <section className="gai-planner-card gai-group-work" aria-label="Thông tin và công việc của nhóm">
-      <div className="gai-planner-card-head">
-        <span className="material-symbols-outlined gai-planner-card-icon" aria-hidden="true">groups</span>
-        <h2 className="gai-planner-card-title">{group.name}</h2>
-        <Link className="gai-btn gai-btn--ghost gai-btn--sm" to={`/groups/${group.id}`}>Mở nhóm</Link>
+    <section className="gai-group-work" aria-label="Group info and work">
+      <div className="gai-group-work-head">
+        <span className="material-symbols-outlined gai-group-work-icon" aria-hidden="true">groups</span>
+        <h2 className="gai-group-work-title">{group.name}</h2>
+        <Link className="aic-btn aic-btn--tiny" to={`/groups/${group.id}`}>Open group</Link>
       </div>
+
       {group.description && <p className="gai-group-work-description">{group.description}</p>}
+
       <dl className="gai-group-work-info">
-        <div><dt>Trạng thái</dt><dd>{group.status === "Archived" ? "Đã lưu trữ" : "Đang hoạt động"}</dd></div>
-        <div><dt>Bắt đầu</dt><dd>{formatDate(group.startDate)}</dd></div>
-        <div><dt>Hạn bàn giao</dt><dd>{formatDate(group.deadline)}</dd></div>
-        <div><dt>Thành viên</dt><dd>{group.memberCount}</dd></div>
+        <div><dt>Status</dt><dd>{group.status === "Archived" ? "Archived" : "Active"}</dd></div>
+        <div><dt>Starts</dt><dd>{formatDate(group.startDate)}</dd></div>
+        <div><dt>Deadline</dt><dd>{formatDate(group.deadline)}</dd></div>
+        <div><dt>Members</dt><dd>{group.memberCount}</dd></div>
       </dl>
 
       <div className="gai-group-work-heading">
-        <h3>Cột mốc và công việc</h3>
-        {(!loading && !error) && <span>{done}/{tasks.length} việc hoàn thành</span>}
+        <h3>Milestones and tasks</h3>
+        {(!loading && !error) && <span>{done}/{tasks.length} tasks done</span>}
       </div>
-      {loading && <p className="gai-planner-card-sub" role="status">Đang tải công việc…</p>}
+
+      {loading && <p className="aic-right__state" role="status">Loading tasks…</p>}
       {error && (
-        <div className="gai-group-work-error">
-          <p className="gai-planner-card-sub" role="alert">Chưa tải được đầy đủ cột mốc và công việc.</p>
-          <button type="button" className="gai-btn gai-btn--ghost gai-btn--sm" disabled={loading} onClick={onRetry}>
-            Tải lại công việc
+        <div className="aic-right__state aic-right__state--error">
+          <span className="material-symbols-outlined">error</span>
+          <p>Could not load all milestones and tasks.</p>
+          <button type="button" className="aic-btn aic-btn--tiny" disabled={loading} onClick={onRetry}>
+            Reload tasks
           </button>
         </div>
       )}
       {!loading && !error && !milestones.length && !tasks.length && (
-        <p className="gai-planner-card-sub">Nhóm chưa có cột mốc hoặc công việc nào.</p>
+        <p className="aic-right__state">This group has no milestones or tasks yet.</p>
       )}
+
       {[...milestones].sort((a, b) => a.orderIndex - b.orderIndex).map((milestone) => {
         const list = tasksByMilestone.get(milestone.id) ?? [];
         return (
@@ -99,8 +104,8 @@ export function GroupWorkPanel({
             <summary>
               <strong>{milestone.name}</strong>
               <span className="gai-group-work-meta">
-                {list.length} việc
-                {milestone.dueDate && ` · Hạn ${formatDate(milestone.dueDate)}`}
+                {list.length} tasks
+                {milestone.dueDate && ` · Due ${formatDate(milestone.dueDate)}`}
                 {milestone.status && ` · ${statusLabels[milestone.status] ?? milestone.status}`}
               </span>
             </summary>
@@ -108,13 +113,14 @@ export function GroupWorkPanel({
               <ul className="gai-group-work-list">
                 {list.map((task) => <WorkItem key={task.id} task={task} members={membersById} version={version} />)}
               </ul>
-            ) : <p className="gai-planner-card-sub">Chưa có việc trong cột mốc này.</p>}
+            ) : <p className="aic-right__state">No tasks in this milestone.</p>}
           </details>
         );
       })}
+
       {ungrouped.length > 0 && (
         <details className="gai-group-work-milestone" open>
-          <summary><strong>Chưa gán cột mốc</strong><span className="gai-group-work-meta">{ungrouped.length} việc</span></summary>
+          <summary><strong>No milestone</strong><span className="gai-group-work-meta">{ungrouped.length} tasks</span></summary>
           <ul className="gai-group-work-list">
             {ungrouped.map((task) => <WorkItem key={task.id} task={task} members={membersById} version={version} />)}
           </ul>
@@ -156,23 +162,23 @@ function WorkItem({ task, members, version }: {
           <strong>{task.title}</strong>
           <span className="gai-group-work-meta">
             {statusLabels[task.status] ?? task.status}
-            {" · "}{assignee || (task.assigneeId ? "Đã giao" : "Chưa giao")}
+            {" · "}{assignee || (task.assigneeId ? "Assigned" : "Unassigned")}
             {task.estimatedMinutes != null && ` · ${fmtMinutes(task.estimatedMinutes)}`}
-            {hasSubtasks && ` · ${task.subTaskDoneCount}/${task.subTaskCount} việc con`}
+            {hasSubtasks && ` · ${task.subTaskDoneCount}/${task.subTaskCount} subtasks`}
           </span>
         </summary>
         <div className="gai-group-work-detail">
-          {task.description && <p className="gai-planner-card-sub">{task.description}</p>}
+          {task.description && <p className="aic-right__state">{task.description}</p>}
           <span className="gai-group-work-meta">
             {task.fixedStart && task.fixedEnd
-              ? `Giờ cố định: ${formatDate(task.fixedStart, true)} – ${formatDate(task.fixedEnd, true)}`
-              : `Hạn: ${formatDate(task.deadline, true)}`}
-            {task.priority && ` · Ưu tiên ${({ High: "cao", Medium: "vừa", Low: "thấp" } as Record<string, string>)[task.priority] ?? task.priority}`}
+              ? `Fixed time: ${formatDate(task.fixedStart, true)} – ${formatDate(task.fixedEnd, true)}`
+              : `Due: ${formatDate(task.deadline, true)}`}
+            {task.priority && ` · Priority ${task.priority}`}
           </span>
-          {hasSubtasks && !current && <p className="gai-planner-card-sub" role="status">Đang tải việc con…</p>}
+          {hasSubtasks && !current && <p className="aic-right__state" role="status">Loading subtasks…</p>}
           {hasSubtasks && current && (current.subtasks === null ? (
-            <button className="gai-btn gai-btn--ghost gai-btn--sm" type="button" onClick={() => setRetry((count) => count + 1)}>
-              Tải lại việc con
+            <button className="aic-btn aic-btn--tiny" type="button" onClick={() => setRetry((count) => count + 1)}>
+              Reload subtasks
             </button>
           ) : current.subtasks.length ? (
             <ul className="gai-group-work-list">
@@ -190,7 +196,7 @@ function WorkItem({ task, members, version }: {
                 );
               })}
             </ul>
-          ) : <p className="gai-planner-card-sub">Chưa có việc con.</p>)}
+          ) : <p className="aic-right__state">No subtasks yet.</p>)}
         </div>
       </details>
     </li>

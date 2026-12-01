@@ -838,7 +838,7 @@ function DraftMilestone({
       </header>
 
       {milestone.reason && (
-        <p className="aic-dms__reason">Vì sao: {milestone.reason}</p>
+        <p className="aic-dms__reason">Reason: {milestone.reason}</p>
       )}
 
       <ul className="aic-dms__tasks">

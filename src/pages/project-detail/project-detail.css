@@ -382,6 +382,15 @@
   box-shadow: 0 0 0 3px rgba(0, 217, 146, 0.15);
 }
 .pd-input:disabled { opacity: 0.6; cursor: not-allowed; }
+/* Ô nhập đang có lỗi validate (vd số phút < 10). */
+.pd-input--error {
+  border-color: rgba(255, 107, 107, 0.6);
+  background: rgba(255, 107, 107, 0.05);
+}
+.pd-input--error:focus {
+  border-color: rgba(255, 129, 129, 0.9);
+  box-shadow: 0 0 0 3px rgba(255, 107, 107, 0.16);
+}
 .pd-input--textarea {
   resize: vertical;
   min-height: 84px;
@@ -406,20 +415,42 @@ select.pd-input {
 .pd-field-error {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: rgba(255, 107, 107, 0.08);
-  border: 1px solid rgba(255, 107, 107, 0.35);
-  color: #ff9a9a;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 107, 107, 0.14) 0%,
+      rgba(255, 107, 107, 0.07) 100%
+    );
+  border: 1px solid rgba(255, 107, 107, 0.32);
+  border-left: 3px solid rgba(255, 129, 129, 0.85);
+  color: #ffb3b3;
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 18px;
+  font-weight: 500;
+  line-height: 19px;
+  box-shadow: 0 4px 16px -8px rgba(255, 107, 107, 0.5);
+  animation: pd-field-error-in 180ms ease-out;
 }
 .pd-field-error .material-symbols-outlined {
-  font-size: 16px;
+  font-size: 18px;
   flex-shrink: 0;
+  color: #ff8080;
+  align-self: flex-start;
+}
+
+@keyframes pd-field-error-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .pd-modal-actions {
@@ -1950,103 +1981,6 @@ select.pd-input {
 .pd-subtask-status--cancelled { color: var(--ink-strong); }
 
 /* ===========================================================
- * 10. Footer metadata — ex-product-selector
- * =========================================================== */
-.pd-foot {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
-  margin-top: 0.5rem;
-  animation: pd-fade-up 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: 360ms;
-}
-@media (min-width: 768px) {
-  .pd-foot { grid-template-columns: 1fr 1fr; }
-}
-.pd-foot-card {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-  padding: 1rem 1.25rem;
-  background: var(--canvas);
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  transition: border-color 160ms ease;
-}
-.pd-foot-card:hover {
-  border-color: var(--primary);
-}
-.pd-foot-avatar {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
-  border-radius: 6px;
-  background: var(--canvas);
-  border: 1px solid var(--primary);
-  color: var(--primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-mono);
-  font-weight: 550;
-  font-size: 13px;
-  text-transform: uppercase;
-}
-.pd-foot-avatar--empty {
-  background: var(--canvas);
-  border-color: var(--hairline);
-  color: var(--mute);
-}
-.pd-foot-avatar--meta {
-  background: var(--canvas);
-  border-color: var(--primary);
-  color: var(--primary);
-}
-.pd-foot-avatar .material-symbols-outlined { font-size: 20px; }
-.pd-foot-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-.pd-foot-label {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 18px;
-  color: var(--body);
-  text-transform: uppercase;
-  letter-spacing: 0;
-}
-.pd-foot-name {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--ink-strong);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pd-foot-meta {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--body);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pd-foot-meta code {
-  font-family: var(--font-mono);
-  background: var(--canvas-soft);
-  border: 1px solid var(--hairline);
-  color: var(--primary);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-}
-
-/* ===========================================================
  * Keyframes & reduced motion
  * =========================================================== */
 @keyframes pd-fade-up {
@@ -2057,8 +1991,7 @@ select.pd-input {
   .pd-hero,
   .pd-kpi-card,
   .pd-timeline,
-  .pd-directions,
-  .pd-foot {
+  .pd-directions {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;

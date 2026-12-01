@@ -429,7 +429,11 @@ export function GroupMyTasksPanel({
 
     for (const s of slots) {
       const res = await createGroupScheduleSlot(timesForTask.id, {
-        groupSubTaskId: s.subtask_id || null,
+        /*
+         * ⚠️ BE nhận `subTaskId` (KHÔNG phải `groupSubTaskId`) — xem
+         * `CreateGroupScheduleSlotRequest` trong `group-api.ts`.
+         */
+        subTaskId: s.subtask_id || null,
         startTime: s.start,
         endTime: s.end,
         explanation: s.reason?.slice(0, 500) || null,

@@ -366,7 +366,7 @@ export function MyGroupTasksPage() {
     }
 
     await refreshCurrent();
-    toast.success("Đã bắt đầu phiên làm việc");
+    toast.success("Focus session started");
   }
 
   /* ---------- Dừng phiên làm việc ---------- */
@@ -413,8 +413,8 @@ export function MyGroupTasksPage() {
 
     const mins = res.data.sessionMinutes;
     toast.success(
-      "Đã dừng phiên làm việc",
-      `${fmtMinutes(mins)}${res.data.wasCapped ? " (đã bị cắt ở 12 giờ)" : ""}`,
+      "Focus session stopped",
+      `${fmtMinutes(mins)}${res.data.wasCapped ? " (capped at 12 hours)" : ""}`,
     );
     await refreshCurrent();
     await load();
@@ -495,7 +495,11 @@ export function MyGroupTasksPage() {
 
     for (const s of slots) {
       const res = await createGroupScheduleSlot(timesForTask.taskId, {
-        groupSubTaskId: s.subtask_id || null,
+        /*
+         * ⚠️ BE nhận `subTaskId` (KHÔNG phải `groupSubTaskId`) — xem
+         * `CreateGroupScheduleSlotRequest` trong `group-api.ts`.
+         */
+        subTaskId: s.subtask_id || null,
         startTime: s.start,
         endTime: s.end,
         explanation: s.reason?.slice(0, 500) || null,
@@ -557,16 +561,16 @@ export function MyGroupTasksPage() {
     if (!crTask) return;
     const reason = crForm.reason.trim();
     if (!reason) {
-      setCrError("Vui lòng nêu lý do đổi giờ.");
+      setCrError("Please provide a reason for changing the time.");
       return;
     }
     const hasFixed = !!(crForm.newFixedStart || crForm.newFixedEnd);
     if (hasFixed && !(crForm.newFixedStart && crForm.newFixedEnd)) {
-      setCrError("Giờ cố định mới cần có cả giờ bắt đầu và giờ kết thúc.");
+      setCrError("A new fixed time needs both a start and an end.");
       return;
     }
     if (!hasFixed && !crForm.newDeadline) {
-      setCrError("Cần có ít nhất giờ cố định mới hoặc deadline mới.");
+      setCrError("You need at least one new fixed time or a new deadline.");
       return;
     }
     setCrError(null);
@@ -591,7 +595,7 @@ export function MyGroupTasksPage() {
     }
     setCrOpen(false);
     await loadChangeRequests();
-    toast.success("Đã gửi đề xuất đổi giờ", "Leader sẽ xem xét.");
+    toast.success("Time change requested", "The leader will review it.");
   }
 
   /* ---------- Duyệt / từ chối / rút đề xuất ---------- */
@@ -611,7 +615,7 @@ export function MyGroupTasksPage() {
       return;
     }
     await loadChangeRequests();
-    toast.success("Đã duyệt đề xuất");
+    toast.success("Request approved");
   }
 
   async function handleReject(cr: GroupChangeRequestDto) {
@@ -623,7 +627,7 @@ export function MyGroupTasksPage() {
       return;
     }
     await loadChangeRequests();
-    toast.info("Đã từ chối đề xuất");
+    toast.info("Request rejected");
   }
 
   /** Duyệt đề xuất khi đã xác nhận trùng lịch (409 GROUP_ASSIGNEE_BUSY). */
@@ -636,7 +640,7 @@ export function MyGroupTasksPage() {
       return;
     }
     await loadChangeRequests();
-    toast.success("Đã duyệt đề xuất");
+    toast.success("Request approved");
   }
 
   async function handleCancel(cr: GroupChangeRequestDto) {
@@ -646,7 +650,7 @@ export function MyGroupTasksPage() {
       return;
     }
     await loadChangeRequests();
-    toast.info("Đã rút đề xuất");
+    toast.info("Request withdrawn");
   }
 
   /* ---------- Gom việc con theo việc cha ---------- */
@@ -836,7 +840,7 @@ export function MyGroupTasksPage() {
               <span className="material-symbols-outlined mgt-btn-icon">
                 edit_calendar
               </span>
-              <span>Đổi giờ</span>
+          <span>Change time</span>
             </button>
             {/*
               Nút "Gợi ý giờ" (AI, FR-25 — spec mục 3).
@@ -910,9 +914,9 @@ export function MyGroupTasksPage() {
         {timeTaskId === task.taskId && (
           <div className="mgt-time">
             {timeLoading ? (
-              <p className="mgt-empty">Đang tải báo cáo giờ…</p>
+          <p className="mgt-empty">Loading time report…</p>
             ) : !timeData ? (
-              <p className="mgt-empty">Chưa có dữ liệu giờ.</p>
+          <p className="mgt-empty">No time data yet.</p>
             ) : (
               <>
                 <div className="mgt-time-summary">
@@ -920,25 +924,25 @@ export function MyGroupTasksPage() {
                     <span className="mgt-stat-value">
                       {fmtMinutes(timeData.totalMinutes)}
                     </span>
-                    <span className="mgt-stat-label">tổng</span>
+            <span className="mgt-stat-label">total</span>
                   </span>
                   <span className="mgt-stat">
                     <span className="mgt-stat-value">
                       {fmtMinutes(timeData.estimatedMinutes)}
                     </span>
-                    <span className="mgt-stat-label">ước lượng</span>
+            <span className="mgt-stat-label">estimated</span>
                   </span>
                   <span className="mgt-stat">
                     <span className="mgt-stat-value">
                       {timeData.sessionCount}
                     </span>
-                    <span className="mgt-stat-label">phiên</span>
+                    <span className="mgt-stat-label">Sessions</span>
                   </span>
                 </div>
 
                 {timeData.byUser.length > 0 && (
                   <div className="mgt-time-block">
-                    <h4 className="mgt-sub-title">Theo thành viên</h4>
+                    <h4 className="mgt-sub-title">By member</h4>
                     <ul className="mgt-time-list">
                       {timeData.byUser.map((u) => (
                         <li key={u.userId} className="mgt-time-item">
@@ -957,12 +961,12 @@ export function MyGroupTasksPage() {
 
                 {timeData.bySubTask.length > 0 && (
                   <div className="mgt-time-block">
-                    <h4 className="mgt-sub-title">Theo việc con</h4>
+                    <h4 className="mgt-sub-title">By subtask</h4>
                     <ul className="mgt-time-list">
                       {timeData.bySubTask.map((s, i) => (
                         <li key={s.subTaskId ?? i} className="mgt-time-item">
                           <span className="mgt-time-name">
-                            {s.title ?? "Việc (không có việc con)"}
+                            {s.title ?? "Task (no subtasks)"}
                           </span>
                           <span className="mgt-time-value">
                             {fmtMinutes(s.minutes)}
@@ -1021,7 +1025,7 @@ export function MyGroupTasksPage() {
               <span className="material-symbols-outlined mgt-section-icon">
                 edit_calendar
               </span>
-              Đề xuất đổi giờ ({openRequests.length})
+        Time change requests ({openRequests.length})
             </h2>
             <ul className="mgt-cr-list">
               {openRequests.map((cr) => (
@@ -1088,7 +1092,7 @@ export function MyGroupTasksPage() {
             <span className="material-symbols-outlined mgt-state-icon mgt-state-icon--spin">
               progress_activity
             </span>
-            <p>Đang tải việc…</p>
+        <p>Loading tasks…</p>
           </div>
         ) : error ? (
           <div className="mgt-state mgt-state--error">
@@ -1109,7 +1113,7 @@ export function MyGroupTasksPage() {
             <span className="material-symbols-outlined mgt-state-icon">
               task_alt
             </span>
-            <p>Chưa có việc nhóm nào được giao cho bạn.</p>
+        <p>No group tasks are assigned to you.</p>
             <Link to="/groups" className="mgt-btn mgt-btn--ghost">
               Xem các nhóm
             </Link>
@@ -1120,7 +1124,7 @@ export function MyGroupTasksPage() {
               <span className="material-symbols-outlined mgt-section-icon">
                 assignment
               </span>
-              Việc được giao ({tasks.length})
+        Assigned to me ({tasks.length})
             </h2>
             <ul className="mgt-task-list">
               {tasks.map((t) => renderTask(t))}
@@ -1280,13 +1284,13 @@ export function MyGroupTasksPage() {
                 >
                   edit_calendar
                 </span>
-                Đề xuất đổi giờ
+        Time change request
               </h2>
               <button
                 type="button"
                 className="mgt-modal-close"
                 onClick={() => setCrOpen(false)}
-                aria-label="Đóng"
+          aria-label="Close"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
@@ -1300,7 +1304,7 @@ export function MyGroupTasksPage() {
               <div className="mgt-field-row">
                 <div className="mgt-field">
                   <label className="mgt-label" htmlFor="mgt-f-cr-start">
-                    Giờ cố định mới (bắt đầu)
+                New fixed time (start)
                   </label>
                   <input
                     id="mgt-f-cr-start"
@@ -1317,7 +1321,7 @@ export function MyGroupTasksPage() {
                 </div>
                 <div className="mgt-field">
                   <label className="mgt-label" htmlFor="mgt-f-cr-end">
-                    Giờ cố định mới (kết thúc)
+                New fixed time (end)
                   </label>
                   <input
                     id="mgt-f-cr-end"
@@ -1354,14 +1358,14 @@ export function MyGroupTasksPage() {
 
               <div className="mgt-field">
                 <label className="mgt-label" htmlFor="mgt-f-cr-reason">
-                  Lý do *
+                  Reason *
                 </label>
                 <textarea
                   id="mgt-f-cr-reason"
                   rows={3}
                   maxLength={1000}
                   className="mgt-input mgt-input--textarea"
-                  placeholder="Vì sao cần đổi giờ?"
+                  placeholder="Reason for changing the time?"
                   value={crForm.reason}
                   onChange={(e) =>
                     setCrForm((f) => ({ ...f, reason: e.target.value }))
@@ -1388,7 +1392,7 @@ export function MyGroupTasksPage() {
                   Huỷ
                 </button>
                 <button type="submit" className="mgt-btn mgt-btn--primary">
-                  Gửi đề xuất
+            Send request
                 </button>
               </div>
             </form>

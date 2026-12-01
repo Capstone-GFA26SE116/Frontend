@@ -53,6 +53,8 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
+import { validateNotPast } from "../../lib/date-validation";
+import { validateEstimatedMinutes } from "../../lib/minutes-validation";
 import { useCenterToast } from "../../components/useCenterToast";
 import {
   classifyChatError,
@@ -496,6 +498,10 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
   async function handleApplyAndSchedule(messageId: string) {
     if (!conversationId) return;
+    if (draftMinutesError) {
+      toast.error(draftMinutesError);
+      return;
+    }
     setApplying(true);
     setScheduleError(null);
 
@@ -576,6 +582,35 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
   async function handleApplyOnly(messageId: string, edits?: EditedProjectMilestone[]) {
     if (!conversationId || waiting || applying) return;
+    if (draftMinutesError) {
+      toast.error(draftMinutesError);
+      return;
+    }
+    // Bản sửa tay cũng phải đạt tối thiểu 10 phút.
+    if (edits) {
+      for (const m of edits) {
+        for (const t of m.tasks ?? []) {
+          const err = validateEstimatedMinutes(
+            "Thời lượng (phút)",
+            t.estimated_minutes,
+          );
+          if (err) {
+            toast.error(err);
+            return;
+          }
+          for (const s of t.subtasks ?? []) {
+            const subErr = validateEstimatedMinutes(
+              "Thời lượng (phút)",
+              s.estimated_minutes,
+            );
+            if (subErr) {
+              toast.error(subErr);
+              return;
+            }
+          }
+        }
+      }
+    }
     setApplying(true);
     setScheduleError(null);
 
@@ -822,6 +857,12 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       setNewProjectError("Vui lòng điền tên dự án.");
       return;
     }
+    // Hạn chót phải ở tương lai (không nhận ngày quá khứ).
+    const dateError = validateNotPast("Hạn chót", newProjectDeadline);
+    if (dateError) {
+      setNewProjectError(dateError);
+      return;
+    }
     setCreating(true);
     setNewProjectError(null);
 
@@ -854,6 +895,30 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
   const draftMilestoneTitles = useMemo(() => {
     if (!latestDraft || latestDraft.applied === true) return [];
     return (latestDraft.milestones ?? []).map((m) => m.title);
+  }, [latestDraft]);
+
+  /**
+   * Lỗi validate số phút trong bản nháp AI (tối thiểu 10 phút / việc).
+   *
+   * AI có thể sinh ước lượng rất nhỏ (vd 5 phút) → chặn trước khi apply
+   * để không tạo ra việc không làm nổi trong thực tế.
+   */
+  const draftMinutesError = useMemo(() => {
+    if (!latestDraft || latestDraft.applied === true) return null;
+    for (const m of latestDraft.milestones ?? []) {
+      for (const t of m.tasks ?? []) {
+        const err = validateEstimatedMinutes("Thời lượng (phút)", t.estimated_minutes);
+        if (err) return err;
+        for (const s of t.subtasks ?? []) {
+          const subErr = validateEstimatedMinutes(
+            "Thời lượng (phút)",
+            s.estimated_minutes,
+          );
+          if (subErr) return subErr;
+        }
+      }
+    }
+    return null;
   }, [latestDraft]);
 
   const handlers: ProjectChatHandlers = {

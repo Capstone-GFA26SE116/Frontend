@@ -28,6 +28,11 @@ import {
   type ScheduleErrorCode,
   type TaskDto,
 } from "../../lib/api-client";
+import { todayDateInputValue } from "../../lib/date-validation";
+import {
+  MIN_ESTIMATED_MINUTES,
+  validateEstimatedMinutes,
+} from "../../lib/minutes-validation";
 import "./project-ai-chat.css";
 
 /* ===========================================================
@@ -807,6 +812,32 @@ export function ProjectAiChatPage() {
     return JSON.stringify(base) !== JSON.stringify(editable);
   }, [draft, editable]);
 
+  /**
+   * Lỗi validate số phút (tối thiểu 10 phút) trong bản nháp đang sửa.
+   *
+   * AI có thể sinh ra ước lượng rất nhỏ (vd 5 phút) → chặn trước khi apply
+   * để không tạo ra việc "không thể làm được" trong thực tế.
+   */
+  const minutesError = useMemo(() => {
+    for (const m of editable) {
+      for (const t of m.tasks) {
+        const err = validateEstimatedMinutes(
+          "Số phút",
+          t.estimated_minutes,
+        );
+        if (err) return err;
+        for (const s of t.subtasks ?? []) {
+          const subErr = validateEstimatedMinutes(
+            "Số phút",
+            s.estimated_minutes,
+          );
+          if (subErr) return subErr;
+        }
+      }
+    }
+    return null;
+  }, [editable]);
+
   const projectClosed = project
     ? project.status === "Completed" || project.status === "Archived"
     : false;
@@ -916,6 +947,12 @@ export function ProjectAiChatPage() {
               <div className="pac-banner pac-banner--error" role="alert">
                 <span className="material-symbols-outlined">error</span>
                 <span>{error}</span>
+              </div>
+            )}
+            {minutesError && (
+              <div className="pac-banner pac-banner--error" role="alert">
+                <span className="material-symbols-outlined">error</span>
+                <span>{minutesError}</span>
               </div>
             )}
             {projectError && (
@@ -1185,6 +1222,7 @@ export function ProjectAiChatPage() {
                           <input
                             type="date"
                             className="pac-ms-date"
+                            min={todayDateInputValue()}
                             value={m.deadline ?? ""}
                             onChange={(e) =>
                               patchMilestone(mIdx, { deadline: e.target.value })
@@ -1241,7 +1279,7 @@ export function ProjectAiChatPage() {
                                 type="number"
                                 className="pac-task-mins"
                                 value={t.estimated_minutes}
-                                min={5}
+                                min={MIN_ESTIMATED_MINUTES}
                                 max={960}
                                 step={5}
                                 onChange={(e) =>
@@ -1306,7 +1344,7 @@ export function ProjectAiChatPage() {
                                       type="number"
                                       className="pac-subtask-mins"
                                       value={s.estimated_minutes}
-                                      min={5}
+                                      min={MIN_ESTIMATED_MINUTES}
                                       max={960}
                                       step={5}
                                       onChange={(e) =>
@@ -1375,7 +1413,9 @@ export function ProjectAiChatPage() {
                       type="button"
                       className="pac-btn pac-btn--primary"
                       onClick={() => void handleApplyAndSchedule()}
-                      disabled={applying || applied || totalTasks === 0}
+                      disabled={
+                        applying || applied || totalTasks === 0 || !!minutesError
+                      }
                     >
                       <span className="material-symbols-outlined">
                         {applied ? "check_circle" : "event_available"}
@@ -1390,7 +1430,9 @@ export function ProjectAiChatPage() {
                       type="button"
                       className="pac-btn pac-btn--ghost"
                       onClick={() => void handleApplyOnly()}
-                      disabled={applying || applied || totalTasks === 0}
+                      disabled={
+                        applying || applied || totalTasks === 0 || !!minutesError
+                      }
                     >
                       <span className="material-symbols-outlined">checklist</span>
                       <span>Chỉ áp dụng</span>

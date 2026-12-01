@@ -342,36 +342,6 @@ export function SiteLayout() {
                         </span>
                         <span>My group tasks</span>
                       </Link>
-                      {/* Lịch sử chat — mọi cuộc chat (dự án + task) */}
-                      <Link
-                        to="/chat-history"
-                        className="site-user-menu-item"
-                        role="menuitem"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <span
-                          className="material-symbols-outlined"
-                          aria-hidden="true"
-                        >
-                          forum
-                        </span>
-                        <span>Chat history</span>
-                      </Link>
-                      {/* Chat AI — màn chat 3 cột (lịch sử + chat + cây dự án) */}
-                      <Link
-                        to="/copilot"
-                        className="site-user-menu-item"
-                        role="menuitem"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <span
-                          className="material-symbols-outlined"
-                          aria-hidden="true"
-                        >
-                          neurology
-                        </span>
-                        <span>Chat AI</span>
-                      </Link>
                       {/* Kho tài liệu — mọi tài liệu của tôi */}
                       <Link
                         to="/documents"
@@ -401,21 +371,6 @@ export function SiteLayout() {
                           query_stats
                         </span>
                         <span>Analytics</span>
-                      </Link>
-                      {/* Giờ hiệu quả — khung giờ tập trung tốt nhất */}
-                      <Link
-                        to="/productive-hours"
-                        className="site-user-menu-item"
-                        role="menuitem"
-                        onClick={() => setMenuOpen(false)}
-                      >
-                        <span
-                          className="material-symbols-outlined"
-                          aria-hidden="true"
-                        >
-                          bolt
-                        </span>
-                        <span>Productive hours</span>
                       </Link>
                       {/* Khu vực quản trị — chỉ hiện với role Admin */}
                       {isAdminUser(user) && (

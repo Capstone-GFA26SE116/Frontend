@@ -20,6 +20,12 @@ import {
   type ClientDto,
   type ProjectDto,
 } from "../../lib/api-client";
+import {
+  firstError,
+  todayDateInputValue,
+  validateNotPast,
+  validateOrder,
+} from "../../lib/date-validation";
 import "./projects.css";
 
 /* ===========================================================
@@ -252,7 +258,6 @@ export function ProjectsPage() {
   const headerAnim = useStaggeredMount(0, 30);
   const kpiAnim = useStaggeredMount(80, 120);
   const cardsAnim = useStaggeredMount(110, 240, projects.length);
-  const pipelineAnim = useStaggeredMount(0, 360);
 
   /* ---------- Load danh sách dự án + danh sách client ---------- */
   useEffect(() => {
@@ -511,8 +516,17 @@ export function ProjectsPage() {
       showToast("Vui lòng chọn ngày hạn.", "error", "error");
       return;
     }
-    if (new Date(deadline) < new Date(startDate)) {
-      showToast("Ngày hạn phải sau ngày bắt đầu.", "error", "error");
+    /*
+     * Validate thời gian: mọi mốc phải ở tương lai, và deadline phải
+     * sau start date.
+     */
+    const dateError = firstError(
+      validateNotPast("Start date", startDate),
+      validateNotPast("Deadline", deadline),
+      validateOrder("Deadline", deadline, "start date", startDate),
+    );
+    if (dateError) {
+      showToast(dateError, "error", "error");
       return;
     }
     // clientId là optional — nếu rỗng thì gửi null (dự án nội bộ).
@@ -1311,75 +1325,6 @@ export function ProjectsPage() {
             </div>
           ) : null}
         </section>
-
-        {/* ================= 5. AI Pipeline Preview ================= */}
-        <section
-          className={
-            "proj-pipeline" +
-            (pipelineAnim.mounted ? " proj-pipeline--in" : "")
-          }
-        >
-          <div className="proj-pipeline-head">
-            <div className="proj-pipeline-head-text">
-              <div className="proj-pipeline-eyebrow">
-                <span className="material-symbols-outlined">schema</span>
-                <span>AI Cognitive Pipeline</span>
-              </div>
-              <h2 className="proj-pipeline-title">
-                From Raw Goals to Hour-Optimized Schedules
-              </h2>
-              <p className="proj-pipeline-desc">
-                How the METANOIA algorithm protects your cognitive energy: no
-                more overwhelm when facing massive macro epics.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="proj-btn proj-btn--ghost"
-              onClick={() => {
-                showToast(
-                  "Launching AI decomposition demo in Sandbox…",
-                  "smart_toy",
-                  "primary",
-                );
-                window.setTimeout(() => setModalOpen(true), 400);
-              }}
-            >
-              <span className="material-symbols-outlined proj-btn-icon proj-btn-icon--primary">
-                smart_toy
-              </span>
-              <span>Try sample decomposition with AI Copilot</span>
-            </button>
-          </div>
-
-          <div className="proj-steps">
-            <PipelineStep
-              step="STEP 01"
-              icon="flag"
-              iconTone="primary"
-              title="Initialize Goals"
-              desc="Nhập mục tiêu lớn, deadline và mức năng lượng hiện có của bạn."
-              delayStyle={pipelineAnim.getDelay(0)}
-            />
-            <PipelineStep
-              step="STEP 02"
-              stepTone="primary"
-              icon="call_split"
-              iconTone="secondary"
-              title="AI Auto-Decomposition"
-              desc="Epic được chia thành subtask ≤45 phút, bù trừ K_bias theo thói quen của bạn."
-              delayStyle={pipelineAnim.getDelay(1)}
-            />
-            <PipelineStep
-              step="STEP 03"
-              icon="calendar_clock"
-              iconTone="tertiary"
-              title="Adaptive Schedule Sync"
-              desc="Tự xếp vào khung focus, đồng bộ Google Calendar và dời lịch khi có biến động."
-              delayStyle={pipelineAnim.getDelay(2)}
-            />
-          </div>
-        </section>
         </div>
       </div>
 
@@ -1417,6 +1362,7 @@ export function ProjectsPage() {
               ref={projectFormRef}
               className="proj-form"
               onSubmit={handleCreateProject}
+              noValidate
             >
               <div className="proj-field">
                 <label className="proj-label" htmlFor="proj-f-name">
@@ -1708,6 +1654,7 @@ export function ProjectsPage() {
                     id="proj-f-start"
                     name="startDate"
                     type="date"
+                    min={todayDateInputValue()}
                     className={
                       "proj-input" +
                       (fieldErrors.startDate ? " proj-input--error" : "")
@@ -1733,6 +1680,7 @@ export function ProjectsPage() {
                     id="proj-f-deadline"
                     name="deadline"
                     type="date"
+                    min={todayDateInputValue()}
                     className={
                       "proj-input" +
                       (fieldErrors.deadline ? " proj-input--error" : "")
@@ -2257,36 +2205,5 @@ function ProjectCard(p: ProjectCardProps) {
         </>
       </div>
     </article>
-  );
-}
-
-function PipelineStep({
-  step,
-  stepTone = "muted",
-  icon,
-  iconTone,
-  title,
-  desc,
-  delayStyle,
-}: {
-  step: string;
-  stepTone?: "muted" | "primary";
-  icon: string;
-  iconTone: "primary" | "secondary" | "tertiary";
-  title: string;
-  desc: string;
-  delayStyle: { animationDelay: string };
-}) {
-  return (
-    <div className="proj-step" style={delayStyle}>
-      <div className="proj-step-head">
-        <span className={`proj-step-tag proj-step-tag--${stepTone}`}>{step}</span>
-        <span className={`material-symbols-outlined proj-step-icon proj-step-icon--${iconTone}`}>
-          {icon}
-        </span>
-      </div>
-      <h3 className="proj-step-title">{title}</h3>
-      <p className="proj-step-desc">{desc}</p>
-    </div>
   );
 }

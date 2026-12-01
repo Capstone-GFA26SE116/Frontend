@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../auth/useAuth";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { MetanoiaLogo } from "../../components/MetanoiaLogo";
 import {
   COMMON_TIME_ZONES,
@@ -31,8 +32,10 @@ export function OnboardingPage() {
   const navigate = useNavigate();
   const { user, markOnboardingCompleted, refreshProfile } = useAuth();
   const [done, setDone] = useState(false);
+  /** Đang hiện hộp thoại xác nhận "bỏ qua". */
+  const [confirmSkip, setConfirmSkip] = useState(false);
 
-  const { form, setField, toggleProductiveHour, toggleDomain, domains, loadingDomains, errors, submitting, submitError, submit } =
+  const { form, setField, toggleProductiveHour, toggleDomain, domains, loadingDomains, errors, submitting, submitError, submit, skip } =
     useOnboardingForm(() => {
       // Đánh dấu onboarding hoàn tất → cỡng cổng gate ngay, không chờ
       // refetch `/api/me`.
@@ -69,6 +72,18 @@ export function OnboardingPage() {
 
   /** `overrunLevel` chỉ hiện khi đã chọn ít nhất 1 loại công việc. */
   const showOverrun = form.domainIds.length > 0;
+
+  /** Bấm "Skip for now" → mở hộp thoại xác nhận (không bỏ qua im lặng). */
+  const handleSkipClick = () => {
+    if (submitting || done) return;
+    setConfirmSkip(true);
+  };
+
+  /** Xác nhận bỏ qua → lưu giá trị mặc định rồi điều hướng. */
+  const handleSkipConfirm = async () => {
+    const ok = await skip();
+    if (ok) setConfirmSkip(false);
+  };
 
   const fieldError = (key: keyof OnboardingFieldErrors): string | undefined =>
     errors[key];
@@ -132,7 +147,7 @@ export function OnboardingPage() {
               </h1>
               <p className="onboarding-subtitle">
                 METANOIA needs these 6 details to schedule around your real
-                working rhythm. You can always change them later in Settings.
+                working rhythm. You can always change them later in Profile.
               </p>
             </div>
 
@@ -410,9 +425,29 @@ export function OnboardingPage() {
                 </div>
               )}
               <div className="onboarding-actions-row">
-                <span className="onboarding-reassure">
-                  You can always fine-tune these details later in Settings.
-                </span>
+                <div className="onboarding-actions-left">
+                  <span className="onboarding-reassure">
+                    You can always fine-tune these details later in Profile.
+                  </span>
+                  {/*
+                   * Nút "Skip for now" — lưu giá trị mặc định rồi vào app.
+                   * User chỉnh lại trong Profile → Working rhythm.
+                   */}
+                  <button
+                    type="button"
+                    onClick={handleSkipClick}
+                    className="onboarding-skip-action"
+                    disabled={submitting || done}
+                  >
+                    <span
+                      className="material-symbols-outlined onboarding-skip-icon"
+                      aria-hidden="true"
+                    >
+                      skip_next
+                    </span>
+                    Skip for now — set up later
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => void submit()}
@@ -451,6 +486,19 @@ export function OnboardingPage() {
           </div>
         </div>
       </footer>
+
+      {/* ================= XÁC NHẬN BỎ QUA ================= */}
+      <ConfirmDialog
+        open={confirmSkip}
+        title="Skip the setup?"
+        message={`We'll start you off with default working hours (${form.workDayStart} – ${form.workDayEnd}, ${form.timeZone}) and no productive-hour picks. You can change every one of these details any time in Profile → Working rhythm.`}
+        confirmLabel="Skip for now"
+        cancelLabel="Set it up now"
+        busy={submitting}
+        busyLabel="Saving…"
+        onConfirm={() => void handleSkipConfirm()}
+        onCancel={() => setConfirmSkip(false)}
+      />
     </div>
   );
 }

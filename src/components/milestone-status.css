@@ -1,0 +1,139 @@
+/* ===========================================================
+ * Milestone status — dòng chú thích + bảng chú giải 5 trạng thái
+ * ------------------------------------------------------------
+ * Dùng chung cho mọi màn có dropdown trạng thái milestone
+ * (Milestones / Planning / Project Detail / Group Detail).
+ *
+ * Bảng chú giải render qua createPortal + `position: fixed` (nằm trong
+ * `body`) → phải khai báo token màu riêng, không phụ thuộc token của
+ * trang đang mở.
+ * =========================================================== */
+
+/* ----- Nhãn ----- */
+.mst-label-text {
+  display: inline-block;
+}
+
+/* ----- Dòng chú thích nhỏ dưới ô chọn ----- */
+.mst-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--font-sans, Inter, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--mute, #8b949e);
+}
+
+.mst-hint__icon {
+  flex: none;
+  font-size: 15px;
+  line-height: 18px;
+  color: var(--primary-soft, #2fd6a1);
+}
+
+/* ----- Icon "?" ----- */
+.mst-legend {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.mst-legend__trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--mute, #8b949e);
+  cursor: help;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.mst-legend__trigger:hover,
+.mst-legend__trigger:focus-visible {
+  background: var(--canvas-soft, #1a1a1a);
+  color: var(--primary-soft, #2fd6a1);
+  outline: none;
+}
+
+.mst-legend__trigger .material-symbols-outlined {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+/* ----- Bảng chú giải (fixed, trong body) ----- */
+.mst-legend__panel {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(21rem, 78vw);
+  padding: 12px 14px;
+  border: 1px solid #3d3a39;
+  border-radius: 8px;
+  background: #1a1a1a;
+  color: #f2f2f2;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  animation: mst-legend-in 140ms ease-out both;
+}
+
+@keyframes mst-legend-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mst-legend__title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #8b949e;
+}
+
+.mst-legend__list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mst-legend__item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mst-legend__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f2f2f2;
+}
+
+.mst-legend__desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #bdbdbd;
+}

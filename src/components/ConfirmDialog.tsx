@@ -22,6 +22,7 @@ export function ConfirmDialog({
   confirmLabel = "Delete",
   cancelLabel = "Cancel",
   busy = false,
+  busyLabel,
   onConfirm,
   onCancel,
 }: {
@@ -34,6 +35,8 @@ export function ConfirmDialog({
   cancelLabel?: string;
   /** Đang gọi API → khoá nút xác nhận. */
   busy?: boolean;
+  /** Nhãn nút khi đang xử lý (mặc định "Deleting…"). */
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -88,7 +91,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
           >
-            {busy ? "Deleting…" : confirmLabel}
+            {busy ? (busyLabel ?? "Working…") : confirmLabel}
           </button>
         </div>
       </div>

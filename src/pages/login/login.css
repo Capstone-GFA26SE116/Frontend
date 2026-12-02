@@ -19,10 +19,10 @@
  *   - Hairline chrome là elevation DUY NHẤT — KHÔNG box-shadow material.
  *   - Eyebrow-mono: Inter 600, tracking 2.52px, UPPERCASE.
  *
- * OAuth Google button (.metanoia-google-btn / -icon) được share qua file chung
- * để đảm bảo /login và /register hiển thị GIỐNG HỆT nhau 100%.
+ * ⚠️ Nút OAuth Google giờ là nút **chính thủc** của Google (renderButton),
+ *    nằm trong iframe cross-origin → không style được bằng CSS của app.
+ *    Vì vậy file share `metanoia-google-btn.css` đã được gỡ bỏ.
  * =========================================================== */
-@import "../../styles/metanoia-google-btn.css";
 
 .login {
   display: flex;
@@ -333,111 +333,43 @@
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  position: relative; /* cho absolute GIS host overlay */
+  position: relative;
 }
 
-/* Host ẩn chứa button GIS trắng (renderButton) — button primary click →
-   forward xuống đây. absolute + opacity:0 để không chiếm layout nhưng
-   vẫn căn giữa bên trong host vì display:flex + justify-content:center. */
+/*
+ * Host chứa nút Google chính thủc (renderButton của GIS).
+ *
+ * ⚠️ Trước đây host này bị ẩn hoàn toàn (opacity:0 + pointer-events:none +
+ * z-index:-1) và app tự vẽ 1 nút "giả", rồi forward click vào bên trong
+ * iframe của Google. Cách đó **không ổn định**: `querySelector` có thể trả
+ * về chính thẻ `<iframe>` (cross-origin) → `.click()` không được truyền vào
+ * document bên trong → popup không mở → "lúc được lúc không".
+ *
+ * Nay nút Google thật hiện trực tiếp và user bấm trực tiếp vào nó → Google
+ * tự lo user-activation, không cần forward click.
+ */
 .login-google-gis-host {
-  position: absolute;
-  inset: 0;
   display: flex;
   justify-content: center;
   align-items: center;
-  opacity: 0;
-  pointer-events: none;
-  z-index: -1;
   width: 100%;
-  overflow: hidden;
+  /* Không đặt `overflow: hidden` — iframe nút của Google có thể vễn ra ngoài
+     host 1px và bị cắt. */
+  /* Nút vào giữa theo animation cũ của nút custom (slide-in-center). */
+  animation: login-slide-in-center 520ms cubic-bezier(0.22, 1, 0.36, 1) 220ms
+    backwards;
 }
 
-.login-google-btn {
-  position: relative;
-  display: inline-flex;
-  /* `border-box` — app không có global reset, width:100% + padding sẽ vượt card. */
-  box-sizing: border-box;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 0.625rem;
-  /* DESIGN.md button-outline-on-dark: bg canvas, text ink, hairline border, radius 6px.
-     No box-shadow. */
-  background-color: var(--voltagent-canvas);
-  border: 1px solid var(--voltagent-hairline);
-  padding: 0.875rem 1rem;
-  border-radius: var(--voltagent-radius-sm);
-  color: var(--voltagent-ink-strong);
-  font-size: 0.9375rem;
-  font-weight: 600;
-  line-height: 1.5rem;
-  font-family: "Inter", system-ui, sans-serif;
-  cursor: pointer;
-  text-decoration: none; /* chặn underline nếu là <a> */
-  transition:
-    border-color 200ms ease,
-    background-color 200ms ease,
-    transform 200ms ease;
-}
-
-.login-google-btn:hover:not(:disabled) {
-  background-color: var(--voltagent-canvas-soft);
-  border-color: var(--voltagent-primary);
-  transform: translateY(-1px);
-}
-
-.login-google-btn:active:not(:disabled) {
-  transform: scale(0.99);
-}
-
-.login-google-btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
-/* "Continue with Google" di chuyển vô giữa:
-   slide từ trái (translateX(-12px)) → vị trí gốc (translateX(0)).
-   Chạy SAU khi .login-sso parent fade-up xong (delay 140ms) → button con delay
-   thêm 80ms = 220ms tổng. Chỉ chạy 1 lần (forwards) để không gây khó chịu
-   khi re-render. */
-.login-google-btn {
-  opacity: 0;
-  animation: login-slide-in-center 520ms cubic-bezier(0.22, 1, 0.36, 1) 220ms forwards;
+/* Khi Google chưa xong (đang load / lỗi) → ẩn host để không để lộ khoảng
+   trống, nhưng GIỮ trong DOM (hook cần nó để renderButton vào). */
+.login-google-gis-host[hidden] {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-google-btn {
+  .login-google-gis-host {
     animation: none;
-    opacity: 1;
   }
-}
-
-.login-google-icon {
-  /* 20px height = line-height của text → baseline align 1:1.
-     display: block loại bỏ baseline whitespace của <img> trong flex container.
-     !important để chắc chắn SVG không tự phình theo intrinsic dimension khi viewBox
-     chỉ định lệch (vd 0 0 512 512). */
-  display: block !important;
-  width: 1.25rem !important;
-  height: 1.25rem !important;
-  max-width: 1.25rem !important; /* hard-cap chống SVG intrinsic phình ra */
-  max-height: 1.25rem !important;
-  flex: 0 0 1.25rem !important; /* chống icon bị nén do text dài */
-  flex-shrink: 0 !important;
-  object-fit: contain !important; /* SVG vẽ chính giữa box 20px */
-  align-self: center !important;
-}
-
-/* Text wrapper trong Google button — line-height cố định khớp icon,
-   align-self center để baseline align với SVG. */
-.login-google-btn > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1.5rem; /* = 24px = icon height */
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--voltagent-ink-strong);
-  flex: 0 1 auto;
 }
 
 /* Hint dưới nút — dot xanh + caption mono. */
@@ -748,55 +680,11 @@
 }
 
 /* ----- Google button: shimmer overlay khi đang loading ----- */
-.login-google-btn {
-  position: relative;
-  overflow: hidden;
-  /* Giữ layout đồng bộ với .register-google-btn — button OAuth nằm giữa form,
-     không full-width. Lặp lại ở đây để override mọi rule trước (cascade-safe).
-     KHÔNG đặt display: inline-flex !important ở đây — useEffect set inline
-     display:none để ẩn button mock khi GIS đã render. !important sẽ đè inline,
-     khiến button mock không bao giờ ẩn được → hiện đúp với button trắng.
-     Các property khác (max-width, padding, font-size, border-radius) vẫn cần
-     !important để chống bị override bởi cascade. */
-  width: 100% !important;
-  max-width: none !important;
-  margin: 0 auto !important;
-  padding: 0.875rem 1rem !important; /* chống bất kỳ breakpoint nào đè padding */
-  font-size: 0.9375rem !important; /* chống bất kỳ typography scale nào đè */
-  line-height: 1.5rem !important; /* = icon height */
-  border-radius: var(--voltagent-radius-sm) !important;
-  transition:
-    background-color 200ms ease,
-    border-color 200ms ease,
-    transform 200ms ease,
-    box-shadow 200ms ease;
-}
-
-.login-google-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  background-color: var(--voltagent-canvas-soft);
-  border-color: var(--voltagent-primary);
-}
-
-.login-google-btn:active:not(:disabled) {
-  transform: scale(0.99);
-}
-
-.login-google-btn[aria-busy="true"]::after,
-.login-google-btn:disabled::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background-image: linear-gradient(
-    100deg,
-    transparent 20%,
-    rgba(255, 255, 255, 0.12) 50%,
-    transparent 80%
-  );
-  background-size: 200% 100%;
-  animation: login-shimmer 1.4s linear infinite;
-  pointer-events: none;
-}
+/*
+ * ⚠️ Nút Google **chính thủc** của Google nằm trong iframe → không style
+ * được bằng CSS của app (cross-origin). Vì vậy các rule cho `.login-google-btn`
+ * (nút custom trước đây) đã được gỡ bỏ hoàn toàn.
+ */
 
 /* ----- SSO hint dot: pulse (Voltagent primary green) ----- */
 .login-sso-dot {
@@ -851,19 +739,15 @@
 /* ----- Respect prefers-reduced-motion ----- */
 @media (prefers-reduced-motion: reduce) {
   .login-split,
-  .login-google-btn {
+  .login-google-gis-host {
     animation: none !important;
     opacity: 1 !important;
   }
   .login::before,
   .login::after,
   .login-eyebrow::after,
-  .login-google-btn::after,
   .login-sso-dot::after {
     animation: none !important;
-  }
-  .login-google-btn:hover {
-    transform: none !important;
   }
   .login-banner,
   .login-alert {

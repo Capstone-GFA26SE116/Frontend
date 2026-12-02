@@ -25,6 +25,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
  *  - `ready`     → nút Google dùng được.
  *  - `unconfigured` → thiếu/sai Client ID → hiện hướng dẫn cấu hình.
  *  - `failed`    → không load được script → hiện lỗi + cho dùng email.
+ *
+ * ⚠️ Nguyên tắc: KHÔNG suy luận trạng thái nút từ mốc thời gian cứng.
+ *   Trước đây hook poll iframe trong 1,5s → nếu mạng chậm hơn 1,5s thì báo
+ *   lỗi (với thông báo sai "origin chưa whitelist") → user thấy "lúc đăng
+ *   nhập được, lúc không". Nay chờ iframe thật sự `load` xong.
  * =========================================================== */
 
 /** Trạng thái của Google Identity Services. */
@@ -110,20 +115,32 @@ function getGis(): GisApi | null {
  */
 let gisScriptPromise: Promise<GisApi | null> | null = null;
 
+/**
+ * Cờ yêu cầu **bust cache** cho lần nạp GIS kế tiếp.
+ *
+ * Chỉ được bật khi user bấm "Retry" (`resetGisScript`) — tức là khi script
+ * bị cache hỏng. Mọi lần load bình thường dùng URL gốc (được cache).
+ */
+let forceCacheBust = false;
+
 /** URL gốc của Google Identity Services client. */
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 
 /**
- * Cache-busting cho script GIS.
+ * Cache-busting cho script GIS — **chỉ dùng khi user bấm "Retry"**.
  *
- * ⚠️ Vì sao cần: khi cache HTTP của trình duyệt bị hỏng cho domain
- * `accounts.google.com` (symptom: `net::ERR_CACHE_READ_FAILURE`), script GIS
- * tải về **nửa vời / sai** → code bên trong Google chạy lỗi
- * `Uncaught ReferenceError: gis is not defined` và nút Google không bao giờ
- * render. Thêm query param ngẫu nhiên buộc browser tải bản mới, bỏ qua
- * cache hỏng.
+ * ⚠️ Vì sao KHÔNG bust cache mỗi lần load trang:
+ *   Query param ngẫu nhiên khiến script GIS **không bao giờ được HTTP-cache**
+ *   → mỗi lần F5 là 1 lần tải mạng mới + tải lại asset của iframe nút →
+ *   thời gian render nút dao động mạnh → cơ chế "đo trạng thái nút" bằng
+ *   polling dễ fail theo tốc độ mạng (user thấy "lúc được lúc không").
+ *
+ *   Nên: lần load bình thường dùng URL gốc `GIS_SRC` (được cache, nhanh,
+ *   ổn định). Chỉ khi script bị cache hỏng (`net::ERR_CACHE_READ_FAILURE`
+ *   → `Uncaught ReferenceError: gis is not defined`) thì mới bust cache.
  */
-function gisUrl(): string {
+function gisUrl(cacheBust: boolean): string {
+  if (!cacheBust) return GIS_SRC;
   const bust = Math.random().toString(36).slice(2, 10);
   return `${GIS_SRC}?v=${bust}`;
 }
@@ -196,7 +213,14 @@ function injectGisScript(url: string): Promise<GisApi | null> {
   });
 }
 
-function loadGisScript(): Promise<GisApi | null> {
+/**
+ * Nạp script GIS.
+ *
+ * @param cacheBust `true` → thêm query param ngẫu nhiên để **né cache hỏng**
+ *   (chỉ dùng cho lần thử lại sau khi script bị lỗi). `false` (mặc định) →
+ *   dùng URL gốc để được browser cache → nhanh & ổn định.
+ */
+function loadGisScript(cacheBust = false): Promise<GisApi | null> {
   if (gisScriptPromise) return gisScriptPromise;
 
   gisScriptPromise = (async () => {
@@ -233,13 +257,17 @@ function loadGisScript(): Promise<GisApi | null> {
       existing.remove();
     }
 
-    // 2) Nạp bản cache-busting (né cache hỏng gây `gis is not defined`).
-    const gis = await injectGisScript(gisUrl());
-    if (gis) return gis;
+    // 2) Nạp bản bình thường (URL gốc → được browser cache → nhanh & ổn định).
+    const gis = await injectGisScript(gisUrl(cacheBust || forceCacheBust));
+    if (gis) {
+      forceCacheBust = false;
+      return gis;
+    }
 
-    // 3) Xoá cache hỏng + thử lại 1 lần nữa.
+    // 3) Xoá cache hỏng + thử lại 1 lần nữa (lần này bust cache).
     await purgeGoogleCaches();
-    const retry = await injectGisScript(gisUrl());
+    const retry = await injectGisScript(gisUrl(true));
+    forceCacheBust = false;
     return retry;
   })();
 
@@ -254,6 +282,8 @@ function loadGisScript(): Promise<GisApi | null> {
  */
 export function resetGisScript(): void {
   gisScriptPromise = null;
+  // Bật cache-busting cho lần nạp kế tiếp (script cũ có thể đang cache hỏng).
+  forceCacheBust = true;
   document
     .querySelectorAll<HTMLScriptElement>(`script[src^="${GIS_SRC}"]`)
     .forEach((s) => s.remove());
@@ -296,6 +326,63 @@ function waitForElement(
       window.setTimeout(tick, 50);
     };
     window.setTimeout(tick, 50);
+  });
+}
+
+/**
+ * Chờ nút Google của GIS được **render xong** (iframe bên trong đã load).
+ *
+ * ⚠️ Vì sao KHÔNG dùng mốc thời gian cứng (kiểu "chờ 1,5s rồi coi như
+ * xong/thất bại"):
+ *   - Script GIS tải từ `accounts.google.com` — tốc độ mạng biến thiên rõ
+ *     rệt (lần đầu trong ngày, mạng yếu, cache vừa bị xoá) → deadline cứng
+ *     khiến nút bị coi là lỗi một cách **ngẫu nhiên** → user thấy "lúc
+ *     đăng nhập được, lúc không".
+ *   - Thông báo lỗi cũ ("origin chưa whitelist") **không đúng** với nguyên
+ *     nhân này → gây hiểu nhầm.
+ *
+ * Cách đúng: chờ sự kiện `load` của iframe → tức là nút đã hiện ra và dùng
+ * được. Timeout chỉ là lưới an toàn, không phải tiêu chí quyết định.
+ *
+ * @returns `true` nếu nút đã render, `false` nếu hết thời gian chờ.
+ */
+function waitForRenderedButton(
+  host: HTMLElement,
+  timeoutMs: number,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const deadline = Date.now() + timeoutMs;
+    let timer = 0;
+
+    const done = (ok: boolean) => {
+      window.clearTimeout(timer);
+      resolve(ok);
+    };
+
+    const check = () => {
+      const frame = host.querySelector("iframe");
+      if (frame) {
+        /*
+         * Google render nút bằng 1 iframe. Nếu iframe đã có `src` thì Google
+         * đã chèn nó xong → coi như sẵn sàng (nút sẽ tự hiện khi asset
+         * trong iframe tải xong).
+         */
+        if (frame.getAttribute("src")) {
+          done(true);
+          return;
+        }
+        // iframe vừa được chèn → chờ nó load xong.
+        frame.addEventListener("load", () => done(true), { once: true });
+      }
+      if (Date.now() >= deadline) {
+        done(false);
+        return;
+      }
+      window.setTimeout(check, 200);
+    };
+
+    timer = window.setTimeout(() => done(false), timeoutMs);
+    check();
   });
 }
 
@@ -444,35 +531,29 @@ export function useGoogleIdentity({
        * phép ở origin này, các request asset đó trả **403** — nhưng
        * `renderButton` KHÔNG throw, nên không bắt được bằng try/catch.
        *
-       * Cách phát hiện: Google chèn 1 iframe vào host. Nếu iframe bị lỗi,
-       * `host.querySelector("iframe")` sẽ không có (hoặc có nhưng rỗng).
-       * Ta poll trong 1.5s; nếu vẫn không thấy iframe → nhiều khả năng
-       * origin chưa được whitelist → báo lỗi kèm hướng dẫn cụ thể.
+       * Cách phát hiện: chờ iframe của nút **load xong** (không dùng mốc thời
+       * gian cứng — xem `waitForRenderedButton`). Nếu hết thời gian chờ mà
+       * nút vẫn chưa render → coi như lỗi tải (mạng / asset bị chặn) và báo
+       * đúng nguyên nhân, KHÔNG đoán bừa "origin chưa whitelist".
        */
-      const deadline = Date.now() + 1500;
-      const checkFrame = () => {
-        if (cancelled) return;
-        const hasFrame = !!host.querySelector("iframe");
-        if (hasFrame) {
-          setState({
-            status: "ready",
-            message: null,
-            canUseButton: true,
-          });
-          return;
-        }
-        if (Date.now() >= deadline) {
-          setState({
-            status: "failed",
-            message:
-              "Google does not allow sign-in at this address. Add the domain to Authorized JavaScript origins in Google Cloud Console (including http://localhost:5173).",
-            canUseButton: false,
-          });
-          return;
-        }
-        window.setTimeout(checkFrame, 150);
-      };
-      window.setTimeout(checkFrame, 200);
+      const rendered = await waitForRenderedButton(host, 15_000);
+      if (cancelled) return;
+
+      if (!rendered) {
+        setState({
+          status: "failed",
+          message:
+            "Google Sign-In took too long to load. Check your network connection and try again.",
+          canUseButton: false,
+        });
+        return;
+      }
+
+      setState({
+        status: "ready",
+        message: null,
+        canUseButton: true,
+      });
     })();
 
     return () => {

@@ -7,7 +7,7 @@
  *
  * Mục đích: gom "màu / badge / kiểu viền" của từng trạng thái slot về
  * MỘT chỗ để:
- *   1. Card timeline, chip tuần/tháng, popover ô lịch, Gantt dùng chung
+ *   1. Card timeline, chip tuần/tháng, popover ô lịch dùng chung
  *      một bảng màu → không bị lệch nhau.
  *   2. Dễ bảo trì: đổi màu ở 1 file, không phải rà 4 file CSS.
  *

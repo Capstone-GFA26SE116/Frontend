@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, Ref } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -71,20 +71,20 @@ import "./schedule.css";
  * Nguồn phụ (Google Calendar) sẽ được merge sau qua GET /api/calendar
  * khi người dùng connect Google account.
  *
- *  1) Header + tabs (Tuần / Tháng / Sprint & Milestone) + CTA
+ *  1) Header + tabs (Tuần / Tháng) + CTA
  *  2) Timeline navigator (prev / next / hôm nay) + quick filter
  *  3) 4 KPI tải nhận thức
  *  4) AI ribbon
- *  5) Main: board 7 ngày | lưới tháng | gantt sprint  +  sidebar
+ *  5) Main: board 7 ngày | lưới tháng  +  sidebar
  * =========================================================== */
 
-type ViewMode = "week" | "month" | "gantt";
+type ViewMode = "week" | "month";
 type Tone = "primary" | "secondary" | "tertiary" | "error" | "muted" | "sky";
 type FilterId = "all" | "priority" | "capstone" | "deep";
 type CalSource = "task" | "subtask" | "milestone" | "google" | "slot";
 
 /**
- * Một "project span" đại diện cho 1 dự án trên timeline (gantt / month accent).
+ * Một "project span" đại diện cho 1 dự án trên timeline (month accent).
  * Được build từ `ProjectDto` + anchor (start/deadline) + tất cả tasks/subtasks
  * làm anchor, mở rộng về phía trước/sau bằng deadline/fixed* của tasks và
  * scheduled* của subtasks. Mỗi span có 1 màu riêng (hash từ project id).
@@ -492,7 +492,7 @@ function slotStatusPriority(status: string): number {
  *
  * ⚠️ VÌ SAO CẦN:
  * `slotStatusOf()` ưu tiên `ev.slotStatus` — với event gộp, đó chỉ là status
- * của slot ĐẦU TIÊN. Nên chip/Gantt sẽ gắn màu "Approved" cho cả event,
+ * của slot ĐẦU TIÊN. Nên chip sẽ gắn màu "Approved" cho cả event,
  * kể cả khi các slot con đã `Done` (mất thông tin) hoặc ngược lại.
  *
  * → Ta dùng trạng thái của slot con "đáng chú ý nhất": ưu tiên slot đang
@@ -1078,17 +1078,6 @@ export function SchedulePage() {
     if (viewMode === "month") {
       const start = startOfWeek(startOfMonth(anchor));
       const end = addDays(startOfWeek(endOfMonth(anchor)), 6);
-      end.setHours(23, 59, 59, 999);
-      return { start, end };
-    }
-    /*
-     * View Tuần: trọn 1 tuần lịch 7 ngày (T2 → CN). Xem `weekStart`.
-     *
-     * View Gantt: cũng dùng tuần lịch 7 ngày (Thứ Hai → Chủ Nhật).
-     */
-    if (viewMode === "gantt") {
-      const start = startOfWeek(anchor);
-      const end = addDays(start, 6);
       end.setHours(23, 59, 59, 999);
       return { start, end };
     }
@@ -1955,7 +1944,7 @@ export function SchedulePage() {
   /**
    * Event đã áp bộ lọc trạng thái slot.
    *
-   * ⚠️ CHỈ ảnh hưởng phần hiển thị trên lịch (week / month / gantt).
+   * ⚠️ CHỈ ảnh hưởng phần hiển thị trên lịch (week / month).
    * Luật "làm trước - làm sau", KPI và các luồng khác vẫn dùng `events`
    * gốc để không đổi logic.
    */
@@ -2291,7 +2280,7 @@ export function SchedulePage() {
     setAnchor(new Date((projectSpan.start.getTime() + projectSpan.end.getTime()) / 2));
   }
 
-  /* Week board — 7 ngày (tuần lịch T2 → CN) ở cả view Tuần lẫn view Gantt */
+  /* Week board — 7 ngày (tuần lịch T2 → CN) ở view Tuần */
   const week = useMemo<DayPlan[]>(() => {
     // 7 ngày: tuần lịch Thứ Hai → Chủ Nhật.
     const dayCount = 7;
@@ -2469,24 +2458,16 @@ export function SchedulePage() {
       setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() - 1, 1));
       return;
     }
-    if (viewMode === "week") {
-      // Tuần lịch 7 ngày → lùi 1 tuần.
-      setWeekStart(addDays(weekStart, -7));
-      return;
-    }
-    setAnchor(addDays(anchor, -7));
+    // Tuần lịch 7 ngày → lùi 1 tuần.
+    setWeekStart(addDays(weekStart, -7));
   }
   function goNext() {
     if (viewMode === "month") {
       setAnchor(new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1));
       return;
     }
-    if (viewMode === "week") {
-      // Tuần lịch 7 ngày → tiến 1 tuần.
-      setWeekStart(addDays(weekStart, 7));
-      return;
-    }
-    setAnchor(addDays(anchor, 7));
+    // Tuần lịch 7 ngày → tiến 1 tuần.
+    setWeekStart(addDays(weekStart, 7));
   }
   function goToday() {
     setAnchor(new Date());
@@ -2775,7 +2756,7 @@ export function SchedulePage() {
           </div>
 
           <div className="sch-timeline__tabs" role="tablist" aria-label="View mode">
-            {(["week", "month", "gantt"] as ViewMode[]).map((v) => (
+            {(["week", "month"] as ViewMode[]).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -2784,7 +2765,7 @@ export function SchedulePage() {
                 className={`sch-tab${viewMode === v ? " sch-tab--active" : ""}`}
                 onClick={() => setViewMode(v)}
               >
-                {v === "week" ? "Week" : v === "month" ? "Month" : "Sprint & Gantt"}
+                {v === "week" ? "Week" : "Month"}
               </button>
             ))}
           </div>
@@ -2795,7 +2776,7 @@ export function SchedulePage() {
             chỉ gây nhiễu. `filter` vẫn giữ trong state để sẵn sàng bật lại.
           */}
 
-          {/* Thanh lọc trạng thái slot — nằm cùng hàng với tabs Week/Month/Gantt */}
+          {/* Thanh lọc trạng thái slot — nằm cùng hàng với tabs Week/Month */}
           <SlotStatusFilter
             value={slotStatusFilter}
             onChange={setSlotStatusFilter}
@@ -2908,9 +2889,6 @@ export function SchedulePage() {
               )}
               {viewMode === "month" && (
                 <MonthGrid days={monthGrid} onSelectEvent={openDetail} spans={projectSpans} onCellClick={openCellPopover} accentByKey={cellAccentByKey} gridRef={monthGridRef} />
-              )}
-              {viewMode === "gantt" && (
-                <GanttView days={visibleWeek} onSelectEvent={openDetail} spans={projectSpans} />
               )}
             </div>
           </div>
@@ -3963,236 +3941,6 @@ function MonthGrid({
   );
 }
 
-/* ===========================================================
- * Gantt view
- * =========================================================== */
-function GanttView({
-  days, onSelectEvent, spans,
-}: {
-  days: DayPlan[];
-  onSelectEvent: (e: CalEvent) => void;
-  spans: ProjectSpan[];
-}) {
-  const allEvents = useMemo(() => days.flatMap((d) => d.events), [days]);
-  // Mỗi span -> {startCol, endCol} (0-based trong `days`). Nếu ngoài range thì clip.
-  const spanCols = useMemo(() => {
-    return spans
-      .map((sp) => {
-        const ts = startOfDay(sp.start).getTime();
-        const te = startOfDay(sp.end).getTime();
-        const startIdx = days.findIndex((d) => startOfDay(d.date).getTime() === ts);
-        const endIdx = days.findIndex((d) => startOfDay(d.date).getTime() === te);
-        return { sp, startIdx, endIdx };
-      })
-      .filter((m) => m.startIdx >= 0 || m.endIdx >= 0);
-  }, [days, spans]);
-  if (allEvents.length === 0) {
-    return (
-      <div className="sch-state">
-        <span className="material-symbols-outlined sch-state-icon">view_timeline</span>
-        <p>No items scheduled in this range.</p>
-      </div>
-    );
-  }
-  return (
-    <div className="sch-gantt">
-     <div
-      className="sch-gantt__canvas"
-      style={{ ["--sch-gantt-cols" as string]: days.length }}
-    >
-      {/*
-        * Ribbon overlay: 1 grid RIÊNG có cùng cấu trúc cột với
-        * `.sch-gantt__head` (cột "Item" + vùng 7 cột ngày).
-        *
-        * Trước đây ribbon dùng `gridColumn` bên trong `.sch-gantt` — mà
-        * `.sch-gantt` KHÔNG phải grid → `gridColumn` bị bỏ qua hoàn toàn →
-        * mọi ribbon dồn về góc trái và CHỒNG LÊN NHAU.
-        */}
-      <div className="sch-gantt__ribbons">
-        <div className="sch-gantt__ribbons-name" />
-        <div className="sch-gantt__ribbons-track">
-          {spanCols.map((m) => {
-            // Clip start/end vào range hiển thị
-            const a = Math.max(0, m.startIdx < 0 ? 0 : m.startIdx);
-            const b = Math.min(days.length - 1, m.endIdx < 0 ? days.length - 1 : m.endIdx);
-            if (b < a) return null;
-            return (
-          <div
-            key={m.sp.project.id}
-            className="sch-gantt__ribbon"
-            style={{
-              /*
-               * 7 cột ngày → chỉ số bắt đầu từ 1.
-               *
-               * `gridRow: 1` ghim tất cả ribbon vào CÙNG 1 hàng để chúng
-               * overlap nhau (dải project). Nếu không, auto-placement sẽ đẩy
-               * ribbon thứ 2 xuống hàng 2 khi 2 project cùng cột.
-               */
-              gridColumn: `${a + 1} / span ${b - a + 1}`,
-              gridRow: 1,
-            }}
-          >
-            <div
-              className="sch-gantt__ribbon-fill"
-              style={{
-                background: `linear-gradient(90deg, ${m.sp.color}66 0%, ${m.sp.color}22 50%, ${m.sp.color}66 100%)`,
-                borderColor: m.sp.color,
-              }}
-            />
-            <div
-              className="sch-gantt__ribbon-label"
-              style={{
-                background: `${m.sp.color}1F`,
-                borderColor: m.sp.color,
-                color: m.sp.color,
-              }}
-            >
-              <span className="material-symbols-outlined sch-icon-14">date_range</span>
-              <span className="sch-gantt__ribbon-name">{m.sp.project.name}</span>
-              <span className="sch-gantt__ribbon-dates">
-                {m.sp.start.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                <span>→</span>
-                {m.sp.end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              </span>
-            </div>
-          </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="sch-gantt__head">
-        <div className="sch-gantt__col sch-gantt__col--name">Item</div>
-        {/*
-          7 cột ngày nằm trong 1 grid RIÊNG (7 cột, gap 4px) → khớp đúng
-          `.sch-gantt__bar-wrap`. Trước đây head là grid 8 cột (7 gaps) còn
-          bar-wrap là grid 7 cột (6 gaps) → cột ngày lệch nhau, bar rơi
-          lệch sang cột bên cạnh và chồng lên nhau.
-        */}
-        <div className="sch-gantt__days">
-          {days.map((d, i) => (
-            <div key={d.key} className="sch-gantt__col">
-              <div className="sch-gantt__dow">{WEEKDAY_LABELS[i]}</div>
-              <div className="sch-gantt__num">{d.date.getDate()}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="sch-gantt__rows">
-        {allEvents.map((ev) => {
-          const dayIdx = days.findIndex((d) => isSameDay(d.date, ev.start));
-          /** Lớp hiển thị của slot (chỉ hiển thị). */
-          const evIsDone = (() => {
-            const s = (ev.status ?? "").toLowerCase();
-            return s === "done" || s === "completed";
-          })();
-          const gVis = slotVisual(
-            representativeSlotStatus(ev),
-            ev.start,
-            undefined,
-            ev.task?.deadline ?? ev.taskDeadline ?? null,
-            evIsDone,
-          );
-          const colStart = Math.max(0, dayIdx);
-          const span = ev.isAllDay
-            ? Math.max(1, Math.ceil((ev.end.getTime() - ev.start.getTime()) / 86_400_000))
-            : 1;
-          // Tìm span của project chứa event này (nếu có) để render start/end markers
-          const evSpan = spans.find((sp) => sp.project.id === ev.projectId);
-          const startCol = evSpan
-            ? days.findIndex((d) => isSameDay(d.date, evSpan.start))
-            : -1;
-          const endCol = evSpan
-            ? days.findIndex((d) => isSameDay(d.date, evSpan.end))
-            : -1;
-          return (
-            <div key={ev.id} className="sch-gantt__row">
-              <div className="sch-gantt__col sch-gantt__col--name">
-                <span className={`sch-gantt__dot sch-tone--${dotFor(ev)}`} data-slot={gVis.key} />
-                <span className="sch-gantt__title">{ev.title}</span>
-                <span className="sch-gantt__meta">
-                  {ev.groupTaskId ? (ev.groupName ?? "Group work") : sourceLabel(ev.source)}
-                </span>
-              </div>
-              <div className="sch-gantt__bar-wrap">
-                <button
-                  type="button"
-                  className={`sch-gantt__bar sch-tone--${dotFor(ev)}`}
-                  data-slot={gVis.key}
-                  data-flag={gVis.flag ?? undefined}
-                  data-deadline={gVis.deadline === "none" ? undefined : gVis.deadline}
-                  style={{
-                    gridColumn: `${colStart + 1} / span ${Math.min(span, days.length - colStart)}`,
-                  }}
-                  onClick={() => onSelectEvent(ev)}
-                  title={`${ev.title}${gVis.deadlineLabel ? ` · Deadline ${gVis.deadlineLabel}` : ""}`}
-                >
-                  <span className="material-symbols-outlined sch-icon-14">
-                    {ev.source === "milestone" ? "flag" : ev.isAllDay ? "event" : "schedule"}
-                  </span>
-                  <span className="sch-gantt__bar-text">{ev.title}</span>
-                  {/* Chip DEADLINE — hạn chót của công việc (độc lập với `flag`). */}
-                  {gVis.deadline !== "none" && gVis.deadlineLabel && (
-                    <span
-                      className="sch-gantt__bar-deadline"
-                      data-deadline={gVis.deadline}
-                      title={`Deadline ${gVis.deadlineLabel}`}
-                    >
-                      <span className="material-symbols-outlined sch-icon-12">
-                        {gVis.deadline === "overdue" ? "event_busy" : "schedule"}
-                      </span>
-                      <span className="sch-gantt__bar-deadline-label">
-                        {gVis.deadlineLabel}
-                      </span>
-                    </span>
-                  )}
-                  {gVis.key !== "unknown" && (
-                    <span className="sch-gantt__bar-status" data-slot={gVis.key} data-flag={gVis.flag ?? undefined}>
-                      <span className="material-symbols-outlined sch-icon-12">{gVis.icon}</span>
-                      <span className="sch-gantt__bar-status-label">
-                        {gVis.flag === "soon" ? "Soon" : gVis.label}
-                      </span>
-                    </span>
-                  )}
-                </button>
-                {/* Project start marker */}
-                {startCol >= 0 && startCol < days.length && (
-                  <div
-                    className="sch-gantt__marker sch-gantt__marker--start"
-                    style={{ gridColumn: `${startCol + 1} / span 1` }}
-                    aria-label="Project start"
-                    title="Project start"
-                  >
-                    <div className="sch-gantt__marker-line" />
-                    <div className="sch-gantt__marker-tag">
-                      <span className="material-symbols-outlined sch-icon-14">play_arrow</span>
-                      Start
-                    </div>
-                  </div>
-                )}
-                {/* Project end marker */}
-                {endCol >= 0 && endCol < days.length && (
-                  <div
-                    className="sch-gantt__marker sch-gantt__marker--end"
-                    style={{ gridColumn: `${endCol + 1} / span 1` }}
-                    aria-label="Project end"
-                    title="Project end"
-                  >
-                    <div className="sch-gantt__marker-line" />
-                    <div className="sch-gantt__marker-tag">
-                      <span className="material-symbols-outlined sch-icon-14">stop</span>
-                      End
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-     </div>
-    </div>
-  );
-}
 
 /* ===========================================================
  * EventChip — used in Week & Month

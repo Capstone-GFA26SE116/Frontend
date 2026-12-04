@@ -111,6 +111,48 @@
   gap: 16px;
   flex-wrap: wrap;
 }
+
+/* ============================================================
+ * Banner "Archived" — project đã lưu trữ → chỉ đọc
+ * ============================================================ */
+.plan-archived-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--primary);
+  border-radius: 8px;
+}
+
+.plan-archived-icon {
+  font-size: 20px;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.plan-archived-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plan-archived-text strong {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.plan-archived-text span {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
 .plan-topbar-left,
 .plan-topbar-right {
   display: flex;

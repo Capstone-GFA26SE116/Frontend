@@ -10,6 +10,7 @@ import {
   type ProjectErrorView,
 } from "./project-errors";
 import {
+  archiveProject,
   deleteMilestone,
   deleteSubtask,
   deleteTask,
@@ -19,6 +20,7 @@ import {
   listMilestones,
   listSubtasks,
   listTasks,
+  restoreProject,
   updateMilestone,
   updateProject,
   updateSubtask,
@@ -32,8 +34,15 @@ import {
   type TaskDto,
 } from "../../lib/api-client";
 import {
+  ARCHIVE_PROJECT_CONFIRM,
+  ARCHIVED_PROJECT_NOTICE,
+  isArchivedErrorMessage,
+  isArchivedStatus,
+} from "../../lib/archived-state";
+import {
   firstError,
   todayDateInputValue,
+  validateNotAfter,
   validateNotPast,
   validateOrder,
 } from "../../lib/date-validation";
@@ -168,6 +177,22 @@ export function ProjectDetailPage() {
    */
   const [editing, setEditing] = useState<EditTarget | null>(null);
 
+  /* ---------- Archive / Restore project ---------- */
+  /** Đang chờ xác nhận archive. */
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  /** Đang chờ xác nhận restore. */
+  const [restoreOpen, setRestoreOpen] = useState(false);
+  /** Đang gọi API archive / restore. */
+  const [archiving, setArchiving] = useState(false);
+
+  /**
+   * Project đã archive → chỉ đọc.
+   *
+   * BE trả `Status: "Archived"` → mọi thao tác ghi bị từ chối. Ta chặn ở
+   * UI (disable nút) + bắt lỗi "Archived projects are read-only" để reload.
+   */
+  const isArchived = isArchivedStatus(project?.status);
+
   /* Trạng thái submit + lỗi của modal edit task / subtask. */
   const [taskEditSubmitting, setTaskEditSubmitting] = useState(false);
   const [taskEditError, setTaskEditError] = useState<string | null>(null);
@@ -203,6 +228,48 @@ export function ProjectDetailPage() {
   /** Mở / đóng danh sách task của một phase trong phần preview. */
   function toggleMilestoneExpand(milestoneId: string) {
     setExpandedMilestone((prev) => (prev === milestoneId ? null : milestoneId));
+  }
+
+  /**
+   * Nạp lại thông tin project (không đụng tới loading state của page).
+   *
+   * Dùng khi BE báo "archived" để đồng bộ trạng thái read-only.
+   */
+  async function reloadProject() {
+    if (!projectId) return;
+    const res = await getProject(projectId);
+    if (res.ok) setProject(res.data);
+  }
+
+  /* ---------- Archive / Restore ---------- */
+  /** Xác nhận archive → gọi API. */
+  async function confirmArchive() {
+    if (!project || archiving) return;
+    setArchiving(true);
+    const res = await archiveProject(project.id);
+    setArchiving(false);
+    if (!res.ok) {
+      showApiError(res, "archive this project");
+      return;
+    }
+    setProject(res.data);
+    setArchiveOpen(false);
+    toast.info("Project archived", ARCHIVED_PROJECT_NOTICE);
+  }
+
+  /** Xác nhận restore → gọi API. */
+  async function confirmRestore() {
+    if (!project || archiving) return;
+    setArchiving(true);
+    const res = await restoreProject(project.id);
+    setArchiving(false);
+    if (!res.ok) {
+      showApiError(res, "restore this project");
+      return;
+    }
+    setProject(res.data);
+    setRestoreOpen(false);
+    toast.success("Project restored", res.data.name);
   }
 
   useEffect(() => {
@@ -289,9 +356,20 @@ export function ProjectDetailPage() {
     action?: string,
   ) {
     const err = res as ApiErr;
+    const raw = rawServerMessage(err, undefined);
+    /*
+     * ⚠️ Backend từ chối ghi với message "Archived projects are read-only"
+     * khi project vừa bị archive ở tab khác. Ta reload để đồng bộ trạng
+     * thái (chuyển UI sang read-only) thay vì chỉ báo lỗi.
+     */
+    if (isArchivedErrorMessage(raw)) {
+      void reloadProject();
+      toast.info("Project archived", ARCHIVED_PROJECT_NOTICE);
+      return;
+    }
     setErrorDialog({
       view: toProjectErrorView(err, undefined, { action }),
-      raw: rawServerMessage(err, undefined),
+      raw,
     });
   }
 
@@ -633,15 +711,44 @@ export function ProjectDetailPage() {
 
           {!loading && !error && !notFound && project && (
             <div className="pd-topbar-actions">
-              <button
-                type="button"
-                className="pd-btn pd-btn--ghost"
-                onClick={openEditProject}
-                title="Edit project"
-              >
-                <span className="material-symbols-outlined pd-btn-icon">edit</span>
-                <span>Edit</span>
-              </button>
+              {isArchived ? (
+                <button
+                  type="button"
+                  className="pd-btn pd-btn--primary"
+                  onClick={() => setRestoreOpen(true)}
+                  title="Restore this project"
+                >
+                  <span className="material-symbols-outlined pd-btn-icon">
+                    unarchive
+                  </span>
+                  <span>Restore</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--ghost"
+                    onClick={openEditProject}
+                    title="Edit project"
+                  >
+                    <span className="material-symbols-outlined pd-btn-icon">
+                      edit
+                    </span>
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pd-btn pd-btn--ghost"
+                    onClick={() => setArchiveOpen(true)}
+                    title="Archive this project"
+                  >
+                    <span className="material-symbols-outlined pd-btn-icon">
+                      archive
+                    </span>
+                    <span>Archive</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="pd-btn pd-btn--primary"
@@ -657,6 +764,30 @@ export function ProjectDetailPage() {
             </div>
           )}
         </div>
+
+        {/* ⚠️ Project đã archive → chỉ đọc */}
+        {!loading && !error && !notFound && isArchived && (
+          <div className="pd-archived-banner" role="status">
+            <span className="material-symbols-outlined pd-archived-icon">
+              inventory_2
+            </span>
+            <div className="pd-archived-text">
+              <strong>Archived</strong>
+              <span>{ARCHIVED_PROJECT_NOTICE}</span>
+            </div>
+            <button
+              type="button"
+              className="pd-btn pd-btn--ghost pd-btn--sm"
+              onClick={() => setRestoreOpen(true)}
+              disabled={archiving}
+            >
+              <span className="material-symbols-outlined pd-btn-icon">
+                unarchive
+              </span>
+              <span>Restore</span>
+            </button>
+          </div>
+        )}
 
         {/* Loading */}
         {loading && (
@@ -732,6 +863,7 @@ export function ProjectDetailPage() {
             onDeleteTask={requestDeleteTask}
             onDeleteSubtask={requestDeleteSubtask}
             onEdit={openEditItem}
+            readOnly={isArchived}
           />
         )}
 
@@ -749,6 +881,7 @@ export function ProjectDetailPage() {
         {editing?.kind === "milestone" && (
           <EditMilestoneModal
             milestone={editing.item}
+            projectDeadline={project?.deadline ?? null}
             onClose={() => setEditing(null)}
             onSave={handleSaveMilestone}
           />
@@ -800,6 +933,32 @@ export function ProjectDetailPage() {
           onConfirm={() => void confirmDelete()}
           onCancel={() => {
             if (!deleting) setPendingDelete(null);
+          }}
+        />
+
+        {/* Hộp thoại xác nhận archive / restore project */}
+        <ConfirmDialog
+          open={archiveOpen}
+          busy={archiving}
+          title={`Archive "${project?.name ?? ""}"?`}
+          message={ARCHIVE_PROJECT_CONFIRM}
+          confirmLabel="Archive project"
+          busyLabel="Archiving…"
+          onConfirm={() => void confirmArchive()}
+          onCancel={() => {
+            if (!archiving) setArchiveOpen(false);
+          }}
+        />
+        <ConfirmDialog
+          open={restoreOpen}
+          busy={archiving}
+          title={`Restore "${project?.name ?? ""}"?`}
+          message="Restoring makes this project active again. Cancelled schedules and requests are not reactivated — you will need to schedule them again."
+          confirmLabel="Restore project"
+          busyLabel="Restoring…"
+          onConfirm={() => void confirmRestore()}
+          onCancel={() => {
+            if (!archiving) setRestoreOpen(false);
           }}
         />
       </div>
@@ -865,6 +1024,7 @@ function ProjectDetailBody({
   onDeleteTask,
   onDeleteSubtask,
   onEdit,
+  readOnly = false,
 }: {
   project: ProjectDto;
   tasks: TaskDto[];
@@ -887,6 +1047,8 @@ function ProjectDetailBody({
   onDeleteSubtask: (subtask: SubtaskDto, taskId: string) => void;
   /** Mở modal sửa milestone / task / subtask. */
   onEdit: (target: EditTarget) => void;
+  /** Project đã archive → ẩn mọi nút ghi (chỉ đọc). */
+  readOnly?: boolean;
 }) {
   const timeline = useMemo(
     () => computeTimeline(project.startDate, project.deadline),
@@ -994,6 +1156,7 @@ function ProjectDetailBody({
         onDeleteTask={onDeleteTask}
         onEditMilestone={(m) => onEdit({ kind: "milestone", item: m })}
         onEditTask={(t) => onEdit({ kind: "task", item: t })}
+        readOnly={readOnly}
       />
 
       {/* Tasks preview */}
@@ -1010,6 +1173,7 @@ function ProjectDetailBody({
         onDeleteSubtask={onDeleteSubtask}
         onEditTask={(t) => onEdit({ kind: "task", item: t })}
         onEditSubtask={(s) => onEdit({ kind: "subtask", item: s })}
+        readOnly={readOnly}
       />
 
       {/* Direction cards */}
@@ -1113,6 +1277,7 @@ function MilestonesPreview({
   onDeleteTask,
   onEditMilestone,
   onEditTask,
+  readOnly = false,
 }: {
   projectId: string;
   milestones: MilestoneDto[];
@@ -1131,6 +1296,8 @@ function MilestonesPreview({
   onEditMilestone: (milestone: MilestoneDto) => void;
   /** Mở modal sửa task. */
   onEditTask: (task: TaskDto) => void;
+  /** Project đã archive → ẩn nút xóa / sửa. */
+  readOnly?: boolean;
 }) {
   const stats = useMemo(() => {
     const total = milestones.length;
@@ -1296,29 +1463,35 @@ function MilestonesPreview({
                   ⚠️ Chỉ MỞ hộp thoại xác nhận — không xóa ngay.
                   Component cha (`ProjectDetailPage`) gọi API sau khi user
                   bấm "Delete" trong hộp thoại.
+
+                  ⚠️ Project đã archive → ẩn hẳn (chỉ đọc).
                 */}
-                <button
-                  type="button"
-                  className="pd-del-btn"
-                  onClick={() => onDeleteMilestone(m)}
-                  title={`Delete milestone "${m.name}"`}
-                  aria-label={`Delete milestone ${m.name}`}
-                >
-                  <span className="material-symbols-outlined">delete</span>
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="pd-del-btn"
+                    onClick={() => onDeleteMilestone(m)}
+                    title={`Delete milestone "${m.name}"`}
+                    aria-label={`Delete milestone ${m.name}`}
+                  >
+                    <span className="material-symbols-outlined">delete</span>
+                  </button>
+                )}
 
                 {/*
                   Nút sửa milestone → mở modal `EditMilestoneModal`.
                 */}
-                <button
-                  type="button"
-                  className="pd-edit-btn"
-                  onClick={() => onEditMilestone(m)}
-                  title={`Edit milestone "${m.name}"`}
-                  aria-label={`Edit milestone ${m.name}`}
-                >
-                  <span className="material-symbols-outlined">edit</span>
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    className="pd-edit-btn"
+                    onClick={() => onEditMilestone(m)}
+                    title={`Edit milestone "${m.name}"`}
+                    aria-label={`Edit milestone ${m.name}`}
+                  >
+                    <span className="material-symbols-outlined">edit</span>
+                  </button>
+                )}
 
                 {/* Task của phase */}
                 {isOpen && (
@@ -1351,6 +1524,7 @@ function MilestonesPreview({
                             task={t}
                             onDelete={onDeleteTask}
                             onEdit={onEditTask}
+                            readOnly={readOnly}
                           />
                         ))}
                       </ul>
@@ -1373,12 +1547,15 @@ function MilestoneTaskLine({
   task,
   onDelete,
   onEdit,
+  readOnly = false,
 }: {
   task: TaskDto;
   /** Mở hộp thoại xác nhận xóa task (tiếng Anh). */
   onDelete: (task: TaskDto) => void;
   /** Mở modal sửa task. */
   onEdit: (task: TaskDto) => void;
+  /** Project đã archive → ẩn nút xóa / sửa. */
+  readOnly?: boolean;
 }) {
   const status = (task.status ?? "").toLowerCase();
   const isDone = status === "done" || status === "completed";
@@ -1443,25 +1620,29 @@ function MilestoneTaskLine({
         Nút xóa task.
         ⚠️ Chỉ MỞ hộp thoại xác nhận — không xóa ngay.
       */}
-      <button
-        type="button"
-        className="pd-del-btn pd-del-btn--sm"
-        onClick={() => onDelete(task)}
-        title={`Delete task "${task.title}"`}
-        aria-label={`Delete task ${task.title}`}
-      >
-        <span className="material-symbols-outlined">delete</span>
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="pd-del-btn pd-del-btn--sm"
+          onClick={() => onDelete(task)}
+          title={`Delete task "${task.title}"`}
+          aria-label={`Delete task ${task.title}`}
+        >
+          <span className="material-symbols-outlined">delete</span>
+        </button>
+      )}
       {/* Nút sửa task → mở modal `EditTaskModal`. */}
-      <button
-        type="button"
-        className="pd-edit-btn pd-edit-btn--sm"
-        onClick={() => onEdit(task)}
-        title={`Edit task "${task.title}"`}
-        aria-label={`Edit task ${task.title}`}
-      >
-        <span className="material-symbols-outlined">edit</span>
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="pd-edit-btn pd-edit-btn--sm"
+          onClick={() => onEdit(task)}
+          title={`Edit task "${task.title}"`}
+          aria-label={`Edit task ${task.title}`}
+        >
+          <span className="material-symbols-outlined">edit</span>
+        </button>
+      )}
     </li>
   );
 }
@@ -1484,6 +1665,7 @@ function TasksPreview({
   onDeleteSubtask,
   onEditTask,
   onEditSubtask,
+  readOnly = false,
 }: {
   projectId: string;
   tasks: TaskDto[];
@@ -1501,6 +1683,8 @@ function TasksPreview({
   onEditTask: (task: TaskDto) => void;
   /** Mở modal sửa subtask. */
   onEditSubtask: (subtask: SubtaskDto) => void;
+  /** Project đã archive → ẩn nút xóa / sửa. */
+  readOnly?: boolean;
 }) {
   // Compute stats
   const stats = useMemo(() => {
@@ -1615,6 +1799,7 @@ function TasksPreview({
               onDeleteSubtask={onDeleteSubtask}
               onEdit={onEditTask}
               onEditSubtask={onEditSubtask}
+              readOnly={readOnly}
             />
           ))}
         </div>
@@ -1633,6 +1818,7 @@ function TaskPreviewRow({
   onDeleteSubtask,
   onEdit,
   onEditSubtask,
+  readOnly = false,
 }: {
   task: TaskDto;
   isExpanded: boolean;
@@ -1647,6 +1833,8 @@ function TaskPreviewRow({
   onEdit: (task: TaskDto) => void;
   /** Mở modal sửa subtask. */
   onEditSubtask: (subtask: SubtaskDto) => void;
+  /** Project đã archive → ẩn nút xóa / sửa. */
+  readOnly?: boolean;
 }) {
   const status = (task.status ?? "").toLowerCase();
   const isDone = status === "done" || status === "completed";
@@ -1725,26 +1913,30 @@ function TaskPreviewRow({
           Nút xóa task.
           ⚠️ Chỉ MỞ hộp thoại xác nhận — không xóa ngay.
         */}
-        <button
-          type="button"
-          className="pd-del-btn pd-del-btn--sm"
-          onClick={() => onDelete(task)}
-          title={`Delete task "${task.title}"`}
-          aria-label={`Delete task ${task.title}`}
-        >
-          <span className="material-symbols-outlined">delete</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="pd-del-btn pd-del-btn--sm"
+            onClick={() => onDelete(task)}
+            title={`Delete task "${task.title}"`}
+            aria-label={`Delete task ${task.title}`}
+          >
+            <span className="material-symbols-outlined">delete</span>
+          </button>
+        )}
 
         {/* Nút sửa task → mở modal `EditTaskModal`. */}
-        <button
-          type="button"
-          className="pd-edit-btn pd-edit-btn--sm"
-          onClick={() => onEdit(task)}
-          title={`Edit task "${task.title}"`}
-          aria-label={`Edit task ${task.title}`}
-        >
-          <span className="material-symbols-outlined">edit</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="pd-edit-btn pd-edit-btn--sm"
+            onClick={() => onEdit(task)}
+            title={`Edit task "${task.title}"`}
+            aria-label={`Edit task ${task.title}`}
+          >
+            <span className="material-symbols-outlined">edit</span>
+          </button>
+        )}
       </div>
 
       {isExpanded && (
@@ -1763,6 +1955,7 @@ function TaskPreviewRow({
                   taskId={task.id}
                   onDelete={onDeleteSubtask}
                   onEdit={onEditSubtask}
+                  readOnly={readOnly}
                 />
               ))}
             </ul>
@@ -1783,6 +1976,7 @@ function SubtaskPreviewRow({
   taskId,
   onDelete,
   onEdit,
+  readOnly = false,
 }: {
   subtask: SubtaskDto;
   /** Id của task cha (để cập nhật list sau khi xóa). */
@@ -1791,6 +1985,8 @@ function SubtaskPreviewRow({
   onDelete: (subtask: SubtaskDto, taskId: string) => void;
   /** Mở modal sửa subtask. */
   onEdit: (subtask: SubtaskDto) => void;
+  /** Project đã archive → ẩn nút xóa / sửa. */
+  readOnly?: boolean;
 }) {
   const status = (subtask.status ?? "").toLowerCase();
   const isDone = status === "done" || status === "completed";
@@ -1830,25 +2026,29 @@ function SubtaskPreviewRow({
         Nút xóa subtask.
         ⚠️ Chỉ MỞ hộp thoại xác nhận — không xóa ngay.
       */}
-      <button
-        type="button"
-        className="pd-del-btn pd-del-btn--sm"
-        onClick={() => onDelete(subtask, taskId)}
-        title={`Delete subtask "${subtask.title}"`}
-        aria-label={`Delete subtask ${subtask.title}`}
-      >
-        <span className="material-symbols-outlined">delete</span>
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="pd-del-btn pd-del-btn--sm"
+          onClick={() => onDelete(subtask, taskId)}
+          title={`Delete subtask "${subtask.title}"`}
+          aria-label={`Delete subtask ${subtask.title}`}
+        >
+          <span className="material-symbols-outlined">delete</span>
+        </button>
+      )}
       {/* Nút sửa subtask → mở modal `EditSubtaskModal`. */}
-      <button
-        type="button"
-        className="pd-edit-btn pd-edit-btn--sm"
-        onClick={() => onEdit(subtask)}
-        title={`Edit subtask "${subtask.title}"`}
-        aria-label={`Edit subtask ${subtask.title}`}
-      >
-        <span className="material-symbols-outlined">edit</span>
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="pd-edit-btn pd-edit-btn--sm"
+          onClick={() => onEdit(subtask)}
+          title={`Edit subtask "${subtask.title}"`}
+          aria-label={`Edit subtask ${subtask.title}`}
+        >
+          <span className="material-symbols-outlined">edit</span>
+        </button>
+      )}
     </li>
   );
 }
@@ -2374,10 +2574,13 @@ function isOpenTasksError(err: {
 
 function EditMilestoneModal({
   milestone,
+  projectDeadline,
   onClose,
   onSave,
 }: {
   milestone: MilestoneDto;
+  /** Deadline của project — milestone không được vượt quá mốc này. */
+  projectDeadline?: string | null;
   onClose: () => void;
   onSave: (body: {
     name: string;
@@ -2396,6 +2599,13 @@ function EditMilestoneModal({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /** `YYYY-MM-DD` của deadline project (để set `max` cho input date). */
+  const maxDueDate = projectDeadline
+    ? /^\d{4}-\d{2}-\d{2}$/.test(projectDeadline.slice(0, 10))
+      ? projectDeadline.slice(0, 10)
+      : ""
+    : "";
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -2425,8 +2635,11 @@ function EditMilestoneModal({
       setError("Revision count must be a number greater than or equal to 0.");
       return;
     }
-    // Due date phải ở tương lai (không nhận ngày quá khứ).
-    const dateError = validateNotPast("Due date", dueDate);
+    // Due date phải ở tương lai và không được vượt quá deadline của project.
+    const dateError = firstError(
+      validateNotPast("Due date", dueDate),
+      validateNotAfter("Due date", dueDate, "project deadline", maxDueDate || null),
+    );
     if (dateError) {
       setError(dateError);
       return;
@@ -2508,6 +2721,7 @@ function EditMilestoneModal({
                   className="pd-input"
                   type="date"
                   min={todayDateInputValue()}
+                  max={maxDueDate || undefined}
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
                   disabled={submitting}

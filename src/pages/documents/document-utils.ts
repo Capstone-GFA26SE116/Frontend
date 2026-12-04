@@ -45,12 +45,12 @@ export function formatBytes(bytes: number | null | undefined): string {
   return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
 }
 
-/** "08/11/2026" — ngày kiểu Việt Nam, không phụ thuộc locale máy. */
+/** "08/11/2026" — ngày kiểu dd/MM/yyyy, không phụ thuộc locale máy. */
 export function formatDocDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("vi-VN", {
+  return d.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",

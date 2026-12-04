@@ -1,19 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { AdminToastState } from "./admin-constants";
 
 /**
- * Component dùng chung cho khu vực quản trị.
+ * Shared components for the admin area.
  *
- * Prefix class: `.adm-*` — tuân thủ `DESIGN.md`:
- *   - nền canvas #101010, card #101010 + viền hairline 1px #3d3a39
- *   - accent duy nhất: electric green #00d992 (chỉ cho CTA / trạng thái live)
- *   - số liệu dùng SF Mono, chữ kể chuyện dùng Inter
- *   - bo góc: button/input 6px, card 8px, pill 9999px
+ * Class prefix: `.adm-*` — follows `DESIGN.md`:
+ *   - canvas background #101010, card #101010 + 1px hairline border #3d3a39
+ *   - single accent: electric green #00d992 (CTA / live status only)
+ *   - numbers use SF Mono, narrative text uses Inter
+ *   - corner radius: button/input 6px, card 8px, pill 9999px
  */
 
 /* ================================================================
- * Toast — báo kết quả thao tác
+ * Toast — reports the result of an action
  * ================================================================ */
 
 export function AdminToast({
@@ -52,7 +52,7 @@ export function AdminToast({
         type="button"
         className="adm-toast__close"
         onClick={onClose}
-        aria-label="Đóng thông báo"
+        aria-label="Close notification"
       >
         <span className="material-symbols-outlined" aria-hidden="true">close</span>
       </button>
@@ -120,7 +120,7 @@ export function AdminModal({
             type="button"
             className="adm-icon-btn"
             onClick={onClose}
-            aria-label="Đóng"
+            aria-label="Close"
           >
             <span className="material-symbols-outlined" aria-hidden="true">close</span>
           </button>
@@ -133,14 +133,14 @@ export function AdminModal({
 }
 
 /* ================================================================
- * Reason required — hộp nhập lý do BẮT BUỘC cho thao tác ghi
+ * Reason required — mandatory reason input for write operations
  * ================================================================ */
 
 export function AdminReasonField({
   value,
   onChange,
   required = true,
-  placeholder = "Ví dụ: Điều chỉnh giá gói theo bảng giá Q4",
+  placeholder = "Example: Adjust plan pricing per the Q4 price sheet",
   error,
   id = "adm-reason",
 }: {
@@ -153,11 +153,11 @@ export function AdminReasonField({
 }) {
   const trimmed = value.trim();
   return (
-    <div className="adm-field adm-field--reason">
-      <label className="adm-label" htmlFor={id}>
-        Lý do thao tác
-        {required && <span className="adm-req"> *bắt buộc*</span>}
-      </label>
+      <div className="adm-field adm-field--reason">
+        <label className="adm-label" htmlFor={id}>
+          Reason for this change
+          {required && <span className="adm-req"> *required*</span>}
+        </label>
       <textarea
         id={id}
         className={`adm-textarea${error ? " adm-input--error" : ""}`}
@@ -172,7 +172,7 @@ export function AdminReasonField({
       <div className="adm-field__meta" id={`${id}-hint`}>
         <span className={error ? "adm-field__error" : "adm-field__hint"}>
           {error ??
-            "Lý do được ghi vào nhật ký Admin (tối đa 1000 ký tự). Gửi kèm header X-Admin-Reason."}
+            "Explain why you are making this change. It is saved in the Admin audit log (max 1000 characters)."}
         </span>
         <span className="adm-field__count">{trimmed.length}/1000</span>
       </div>
@@ -181,7 +181,7 @@ export function AdminReasonField({
 }
 
 /* ================================================================
- * Confirm dialog — dùng chung cho các thao tác phá huỷ/khoá
+ * Confirm dialog — shared by destructive / lock actions
  * ================================================================ */
 
 export function AdminConfirmDialog({
@@ -189,7 +189,7 @@ export function AdminConfirmDialog({
   title,
   eyebrow,
   message,
-  confirmLabel = "Xác nhận",
+  confirmLabel = "Confirm",
   danger = false,
   busy = false,
   reasonRequired = false,
@@ -212,6 +212,8 @@ export function AdminConfirmDialog({
   onClose: () => void;
 }) {
   const reasonInvalid = reasonRequired && !reason.trim();
+  /** Chỉ hiện lỗi sau khi user đã bấm confirm 1 lần (tránh lỗi ngay khi mở). */
+  const [reasonTouched, setReasonTouched] = useState(false);
 
   return (
     <AdminModal
@@ -227,13 +229,20 @@ export function AdminConfirmDialog({
             onClick={onClose}
             disabled={busy}
           >
-            Huỷ
+            Cancel
           </button>
           <button
             type="button"
             className={`adm-btn ${danger ? "adm-btn--danger" : "adm-btn--primary"}`}
-            onClick={onConfirm}
-            disabled={busy || reasonInvalid}
+            onClick={() => {
+              if (reasonInvalid) {
+                // Chưa có lý do → hiện lỗi ngay dưới ô nhập, không gọi API.
+                setReasonTouched(true);
+                return;
+              }
+              onConfirm();
+            }}
+            disabled={busy}
           >
             {busy && (
               <span
@@ -250,14 +259,26 @@ export function AdminConfirmDialog({
     >
       <div className="adm-confirm__msg">{message}</div>
       {reasonRequired && onReasonChange && (
-        <AdminReasonField value={reason} onChange={onReasonChange} id="adm-confirm-reason" />
+        <AdminReasonField
+          value={reason}
+          onChange={(v) => {
+            onReasonChange(v);
+            setReasonTouched(true);
+          }}
+          id="adm-confirm-reason"
+          error={
+            reasonTouched && reasonInvalid
+              ? "Please explain why you are making this change."
+              : undefined
+          }
+        />
       )}
     </AdminModal>
   );
 }
 
 /* ================================================================
- * Trạng thái rỗng / loading / lỗi
+ * Empty / loading / error states
  * ================================================================ */
 
 export function AdminEmptyState({
@@ -283,7 +304,7 @@ export function AdminEmptyState({
   );
 }
 
-export function AdminLoading({ label = "Đang tải dữ liệu…" }: { label?: string }) {
+export function AdminLoading({ label = "Loading data…" }: { label?: string }) {
   return (
     <div className="adm-loading" role="status">
       <span className="material-symbols-outlined adm-spin" aria-hidden="true">
@@ -307,7 +328,7 @@ export function AdminErrorState({
       <p>{message}</p>
       {onRetry && (
         <button type="button" className="adm-btn adm-btn--outline" onClick={onRetry}>
-          Thử lại
+          Retry
         </button>
       )}
     </div>
@@ -315,7 +336,7 @@ export function AdminErrorState({
 }
 
 /* ================================================================
- * Phân trang
+ * Pagination
  * ================================================================ */
 
 export function AdminPagination({
@@ -351,7 +372,7 @@ export function AdminPagination({
           <span className="material-symbols-outlined" aria-hidden="true">
             chevron_left
           </span>
-          Trước
+          Previous
         </button>
         <span className="adm-pagination__page adm-mono">
           {page} / {totalPages}
@@ -373,7 +394,7 @@ export function AdminPagination({
 }
 
 /* ================================================================
- * Pill trạng thái
+ * Status pill
  * ================================================================ */
 
 export function AdminPill({

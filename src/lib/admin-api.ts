@@ -47,23 +47,67 @@ export interface AdminApiResult<T> {
  * LOW-LEVEL FETCH
  * ================================================================ */
 
+/**
+ * Thông báo lỗi thân thiện theo HTTP status.
+ *
+ * Giao diện Admin là tiếng Anh → thông báo cũng phải tiếng Anh để người
+ * dùng hiểu được (không dùng từ kỹ thuật như "header", "status code").
+ */
 function friendlyStatusMessage(status: number): string {
   switch (status) {
     case 400:
-      return "Dữ liệu gửi lên không hợp lệ hoặc thiếu lý do thao tác quản trị.";
+      return "The request was rejected. Check the form and the reason you provided, then try again.";
     case 401:
-      return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+      return "Your session has expired. Please sign in again.";
     case 403:
-      return "Tài khoản của bạn không có quyền truy cập khu vực quản trị.";
+      return "Your account does not have permission to access the admin area.";
     case 404:
-      return "Không tìm thấy dữ liệu.";
+      return "The requested data could not be found.";
     case 409:
-      return "Dữ liệu đang bị thay đổi hoặc xung đột với yêu cầu hiện tại.";
+      return "The data was changed by someone else. Reload the page and try again.";
     case 422:
-      return "Dữ liệu gửi lên không hợp lệ.";
+      return "The submitted values are not valid. Check the form and try again.";
     default:
-      return `Lỗi máy chủ (HTTP ${status}). Vui lòng thử lại sau.`;
+      return `Something went wrong on the server (HTTP ${status}). Please try again.`;
   }
+}
+
+/**
+ * Các thông điệp lỗi của BE (tiếng Việt) → bản tiếng Anh dễ hiểu.
+ *
+ * BE trả `message` nguyên văn trong body lỗi. Vì giao diện Admin là tiếng
+ * Anh, ta dịch các message hay gặp; message không nằm trong bảng thì giữ
+ * nguyên (để không mất thông tin).
+ */
+const ADMIN_ERROR_TRANSLATIONS: Array<[RegExp, string]> = [
+  [
+    /thao tác quản trị này cần ghi rõ lý do/i,
+    "Please enter a reason for this change. It is saved in the Admin audit log.",
+  ],
+  [
+    /cần ghi rõ lý do|thiếu lý do|yêu cầu lý do/i,
+    "Please enter a reason for this change. It is saved in the Admin audit log.",
+  ],
+  [
+    /gói miễn phí không thể/i,
+    "The Free plan cannot be changed this way.",
+  ],
+  [
+    /gói đang được sử dụng|đã có người dùng/i,
+    "This plan is already in use, so it cannot be deleted. Disable it instead.",
+  ],
+  [
+    /vai trò quản trị cuối cùng|admin cuối cùng/i,
+    "This is the last Admin account, so it cannot be demoted or removed.",
+  ],
+];
+
+/** Dịch message lỗi của BE sang tiếng Anh nếu biết; nguyên văn nếu không. */
+function translateAdminMessage(message: string): string {
+  for (const [pattern, replacement] of ADMIN_ERROR_TRANSLATIONS) {
+    if (pattern.test(message)) return replacement;
+  }
+  return message;
 }
 
 /** Rút `message` từ body lỗi của BE (hỗ trợ cả ProblemDetails). */
@@ -141,7 +185,8 @@ async function adminFetch<T>(
       } catch {
         /* body không đọc được → dùng message mặc định */
       }
-      const msg = extractMessage(body) ?? friendlyStatusMessage(res.status);
+      const raw = extractMessage(body);
+      const msg = raw ? translateAdminMessage(raw) : friendlyStatusMessage(res.status);
       return {
         ok: false,
         error: msg,
@@ -160,7 +205,7 @@ async function adminFetch<T>(
     const raw = err instanceof Error ? err.message : String(err);
     return {
       ok: false,
-      error: `Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại. (${raw})`,
+      error: `Could not reach the server. Check your connection and try again. (${raw})`,
     };
   }
 }

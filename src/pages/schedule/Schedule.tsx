@@ -2688,13 +2688,6 @@ export function SchedulePage() {
           </div>
 
           <div className="sch-header__right">
-            <Link
-              to={projectId ? `/projects/${projectId}/planning` : "/projects"}
-              className="sch-btn sch-btn--soft"
-            >
-              <span className="material-symbols-outlined sch-icon-18">edit_calendar</span>
-              Planning
-            </Link>
             <GoogleCalendarSyncButton
               toast={toast}
               onSynced={handleCalendarSynced}

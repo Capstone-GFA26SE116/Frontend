@@ -22,6 +22,8 @@ import {
   getGroupTaskTime,
   listGroupChangeRequests,
   listGroupScheduleSlots,
+  listGroupSubTasks,
+  listGroupTasks,
   listMyGroupWork,
   rejectGroupChangeRequest,
   startGroupFocus,
@@ -30,6 +32,7 @@ import {
   type GroupFocusCurrentDto,
   type GroupFocusStopReason,
   type GroupScheduleSlotDto,
+  type GroupSubTaskDto,
   type GroupTaskTimeDto,
   type MyGroupSubTaskDto,
   type MyGroupTaskDto,
@@ -141,15 +144,41 @@ export function MyGroupTasksPage() {
   const [timeData, setTimeData] = useState<GroupTaskTimeDto | null>(null);
   const [timeLoading, setTimeLoading] = useState(false);
 
-  /* ---------- Chọn slot khi bấm Start (mục 10 của cập nhật BE) ---------- */
+  /* ---------- Chọn slot / việc con khi bấm Start (mục 10 của cập nhật BE) ---------- */
   /** Slot theo việc nhóm: `groupTaskId -> slot[]`. */
   const [slotsByTask, setSlotsByTask] = useState<
     Record<string, GroupScheduleSlotDto[]>
+  >({});
+  /**
+   * Việc con theo việc cha: `groupTaskId -> subtask[]`.
+   *
+   * ⚠️ `MyGroupWorkDto` chỉ trả việc con **được giao cho tôi**. Với việc cha
+   * mà tôi được giao nhưng việc con giao cho người khác, ta cần nạp thêm
+   * `GET /api/group-tasks/{id}/subtasks` để biết đầy đủ danh sách việc con.
+   */
+  const [subTasksByTask, setSubTasksByTask] = useState<
+    Record<string, GroupSubTaskDto[]>
+  >({});
+  /** Việc nào đã nạp xong danh sách việc con? → chặn bấm Start quá sớm. */
+  const [subTasksLoaded, setSubTasksLoaded] = useState<
+    Record<string, boolean>
+  >({});
+  /**
+   * Người được giao của việc cha: `groupTaskId -> assigneeId`.
+   *
+   * ⚠️ `MyGroupTaskDto` **không** có `assigneeId`. Ta cần nó để áp luật BE:
+   * "việc con **chưa giao** thì tính theo người được giao việc cha" — tức là
+   * nếu việc cha giao cho tôi thì việc con chưa giao cũng bấm giờ được.
+   */
+  const [taskAssignees, setTaskAssignees] = useState<
+    Record<string, string | null>
   >({});
   /** Việc nhóm đang mở hộp thoại chọn slot (null = đóng). */
   const [slotPickerFor, setSlotPickerFor] = useState<string | null>(null);
   /** Slot được chọn trong hộp thoại. */
   const [slotPickerValue, setSlotPickerValue] = useState("");
+  /** Việc con được chọn trong hộp thoại (bắt buộc nếu việc có việc con). */
+  const [subPickerValue, setSubPickerValue] = useState("");
 
   /* ---------- Hộp thoại báo lỗi (tiếng Anh) ---------- */
   const [errorDialog, setErrorDialog] = useState<{
@@ -196,7 +225,7 @@ export function MyGroupTasksPage() {
   );
 
   useEffect(() => {
-    document.title = "Việc của tôi · METANOIA";
+    document.title = "My Group Work · METANOIA";
   }, []);
 
   /* ---------- Nạp việc của tôi ---------- */
@@ -307,6 +336,58 @@ export function MyGroupTasksPage() {
   }, [tasks, loadSlots]);
 
   /**
+   * Nạp **toàn bộ** việc con của các việc được giao.
+   *
+   * ⚠️ `GET /api/my-group-tasks` chỉ trả việc con **được giao cho tôi**. Nhưng
+   * việc cha có thể có việc con giao cho người khác — và BE bắt buộc gửi
+   * `subTaskId` khi bấm giờ cho việc cha (xem `startGroupFocus`). Ta nạp thêm
+   * danh sách việc con đầy đủ để người dùng chọn đúng việc con đang làm.
+   */
+  const loadSubTasks = useCallback(async (taskIds: string[]) => {
+    const map: Record<string, GroupSubTaskDto[]> = {};
+    for (const id of taskIds) {
+      const res = await listGroupSubTasks(id);
+      if (res.ok) map[id] = res.data ?? [];
+    }
+    setSubTasksByTask((prev) => ({ ...prev, ...map }));
+    /* Đánh dấu đã nạp xong → tránh bắn Start khi chưa biết có việc con hay không. */
+    setSubTasksLoaded((prev) => ({ ...prev, ...Object.fromEntries(taskIds.map((id) => [id, true])) }));
+  }, []);
+
+  useEffect(() => {
+    if (tasks.length === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetch pattern
+    void loadSubTasks(tasks.map((t) => t.taskId));
+  }, [tasks, loadSubTasks]);
+
+  /**
+   * Nạp `assigneeId` của các việc cha.
+   *
+   * ⚠️ `MyGroupTaskDto` không có `assigneeId`, nhưng ta cần nó để biết việc con
+   * **chưa giao** có được bấm giờ không (luật BE: việc con chưa giao → tính theo
+   * người được giao việc cha). Ta gọi `GET /api/groups/{id}/tasks` **một lần mỗi
+   * nhóm** rồi lấy `assigneeId` của các việc mình quan tâm.
+   */
+  const loadTaskAssignees = useCallback(async (taskList: MyGroupTaskDto[]) => {
+    const groupIds = Array.from(new Set(taskList.map((t) => t.groupId)));
+    const map: Record<string, string | null> = {};
+    for (const gid of groupIds) {
+      const res = await listGroupTasks(gid);
+      if (!res.ok) continue;
+      for (const t of res.data ?? []) {
+        map[t.id] = t.assigneeId ?? null;
+      }
+    }
+    setTaskAssignees((prev) => ({ ...prev, ...map }));
+  }, []);
+
+  useEffect(() => {
+    if (tasks.length === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetch pattern
+    void loadTaskAssignees(tasks);
+  }, [tasks, loadTaskAssignees]);
+
+  /**
    * Mục 10 (BE cập nhật): `GroupStatusChanged` → slot chưa bắt đầu của người
    * cũ bị huỷ (việc giao lại / người rời nhóm) → nạp lại việc + slot.
    */
@@ -326,6 +407,16 @@ export function MyGroupTasksPage() {
     subTaskId?: string | null,
     scheduleSlotId?: string | null,
   ) {
+    /*
+     * ⚠️ BE trả **400** nếu việc có việc con mà ta không gửi `subTaskId`.
+     * Chặn ở FE để không bắn request chắc chắn lỗi.
+     */
+    const taskSubs = allSubsOf(task.taskId);
+    if (taskSubs.length > 0 && !subTaskId) {
+      openStartDialog(task);
+      return;
+    }
+
     setStarting(true);
     const res = await startGroupFocus(task.taskId, {
       subTaskId: subTaskId ?? null,
@@ -363,6 +454,27 @@ export function MyGroupTasksPage() {
             : t,
         ),
       );
+    }
+
+    /* Patch trạng thái việc con (BE trả `subTaskStatus` khi bấm giờ việc con). */
+    const startedSubStatus = res.data?.subTaskStatus;
+    if (startedSubStatus && subTaskId) {
+      const sid = subTaskId;
+      setSubTasks((prev) =>
+        prev.map((s) =>
+          s.subTaskId === sid ? { ...s, status: String(startedSubStatus) } : s,
+        ),
+      );
+      setSubTasksByTask((prev) => {
+        const list = prev[task.taskId];
+        if (!list) return prev;
+        return {
+          ...prev,
+          [task.taskId]: list.map((s) =>
+            s.id === sid ? { ...s, status: String(startedSubStatus) } : s,
+          ),
+        };
+      });
     }
 
     await refreshCurrent();
@@ -653,17 +765,73 @@ export function MyGroupTasksPage() {
     toast.info("Request withdrawn");
   }
 
-  /* ---------- Gom việc con theo việc cha ---------- */
-  const subsByTask = useMemo(() => {
-    const map: Record<string, MyGroupSubTaskDto[]> = {};
+  /**
+   * Danh sách việc con **đầy đủ** của 1 việc.
+   *
+   * ⚠️ `GET /api/my-group-tasks` chỉ trả việc con **được giao cho tôi**. Nhưng
+   * việc cha có thể có việc con giao cho người khác — và BE bắt buộc gửi
+   * `subTaskId` khi bấm giờ cho việc cha (`startGroupFocus` trả 400 nếu thiếu).
+   * Ta gộp: ưu tiên danh sách đầy đủ từ `GET .../subtasks`, fallback về việc con
+   * của tôi khi endpoint chưa trả về.
+   */
+  const allSubsByTask = useMemo(() => {
+    const map: Record<string, GroupSubTaskDto[]> = {};
+    for (const [taskId, list] of Object.entries(subTasksByTask)) {
+      if (list.length > 0) map[taskId] = list;
+    }
+    /* Việc cha chưa nạp được danh sách đầy đủ → dùng việc con của tôi. */
     for (const s of subTasks) {
-      (map[s.taskId] ??= []).push(s);
+      if (!map[s.taskId]) map[s.taskId] = [];
+      if (!map[s.taskId].some((x) => x.id === s.subTaskId)) {
+        map[s.taskId].push({
+          id: s.subTaskId,
+          groupTaskId: s.taskId,
+          title: s.title,
+          status: s.status,
+          orderIndex: 0,
+        });
+      }
     }
     return map;
-  }, [subTasks]);
+  }, [subTasksByTask, subTasks]);
 
-  /* ---------- Mở hộp thoại chọn slot khi bấm Start ---------- */
-  function openSlotPicker(task: MyGroupTaskDto) {
+  /** Việc con đầy đủ của 1 việc (rỗng nếu việc không có việc con). */
+  function allSubsOf(taskId: string): GroupSubTaskDto[] {
+    return allSubsByTask[taskId] ?? [];
+  }
+
+  /**
+   * Việc con này mình có bấm giờ được không?
+   *
+   * Luật BE (GROUP_FE.md mục 7): chỉ người được giao bấm giờ được —
+   *  - việc con giao cho mình, hoặc
+   *  - việc con **chưa giao** khi mình được giao việc cha.
+   *
+   * Việc con giao cho người khác → không được bấm giờ (BE trả 403).
+   *
+   * @param sub Việc con.
+   * @param taskId Việc cha (để tra `assigneeId` của việc cha).
+   */
+  function canStartSubTask(sub: GroupSubTaskDto, taskId: string): boolean {
+    const myId = user?.id ?? null;
+    if (!myId) return false;
+    if (sub.assigneeId) return sub.assigneeId === myId;
+    /*
+     * Chưa giao riêng → tính theo người được giao việc cha.
+     * ⚠️ Nếu chưa kịp nạp được `assigneeId` của việc cha → cho phép (BE mới là
+     * nguồn quyết định, và ta đã hỏi trước khi gửi).
+     */
+    const parentAssignee = taskAssignees[taskId];
+    if (parentAssignee === undefined) return true;
+    return parentAssignee === myId;
+  }
+
+  /* ---------- Mở hộp thoại chọn việc con / slot khi bấm Start ---------- */
+  /**
+   * @param task Việc cha được bấm Start.
+   * @param presetSubTaskId Việc con đã chọn sẵn (VD: bấm Start ở 1 việc con).
+   */
+  function openStartDialog(task: MyGroupTaskDto, presetSubTaskId?: string | null) {
     setSlotPickerFor(task.taskId);
     // Mặc định chọn slot sắp tới nhất → thao tác ít thao tác nhất.
     const upcoming = (slotsByTask[task.taskId] ?? [])
@@ -673,9 +841,35 @@ export function MyGroupTasksPage() {
           new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
       );
     setSlotPickerValue(upcoming[0]?.id ?? "");
+    // Mặc định chọn việc con đầu tiên MÀ MÌNH BẤM GIỜ ĐƯỢC — BE bắt buộc
+    // `subTaskId` nếu việc có việc con.
+    const startable = allSubsOf(task.taskId).filter((s) =>
+      canStartSubTask(s, task.taskId),
+    );
+    setSubPickerValue(
+      presetSubTaskId ?? startable[0]?.id ?? "",
+    );
   }
 
   const openRequests = changeRequests.filter(isChangeRequestOpen);
+
+  /* ---------- Dữ liệu cho hộp thoại chọn việc con / slot ---------- */
+  /** Tất cả việc con của việc đang mở hộp thoại. */
+  const pickerSubsAll = slotPickerFor ? allSubsOf(slotPickerFor) : [];
+  /** Việc con mình bấm giờ được (giao cho mình hoặc chưa giao). */
+  const pickerSubs = pickerSubsAll.filter((s) =>
+    slotPickerFor ? canStartSubTask(s, slotPickerFor) : false,
+  );
+  /** Việc cha có việc con không? → bắt buộc gửi `subTaskId` khi bấm giờ. */
+  const pickerHasSubTasks = pickerSubsAll.length > 0;
+  /** Có việc con nào bấm giờ được không? */
+  const pickerHasStartableSub = pickerSubs.length > 0;
+  /** Việc đang mở hộp thoại có slot nhóm không? */
+  const pickerHasSlots = slotPickerFor
+    ? (slotsByTask[slotPickerFor] ?? []).some(
+        (s) => !isClosedSlotStatus(s.status),
+      )
+    : false;
 
   /* ---------- Render helpers ---------- */
 
@@ -692,14 +886,22 @@ export function MyGroupTasksPage() {
   }
 
   function renderTask(task: MyGroupTaskDto) {
-    const subs = subsByTask[task.taskId] ?? [];
     const st = taskStatusLabel(task.status);
     const runningHere =
       current?.groupTaskId === task.taskId ? current : null;
+    /** Việc con đầy đủ (kể cả việc con giao cho người khác). */
+    const allSubs = allSubsOf(task.taskId);
+    /** Đã nạp xong danh sách việc con chưa? → chặn bấm Start quá sớm. */
+    const subsLoaded = subTasksLoaded[task.taskId] === true;
+    /**
+     * Việc cha có việc con → BE **bắt buộc** `subTaskId` khi bấm giờ
+     * (thiếu → 400). Ta mở hộp thoại để người dùng chọn việc con.
+     */
+    const needsSubTask = allSubs.length > 0;
     const canStart = canStartFocus(
       {
         assigneeId: user?.id ?? null,
-        subTaskCount: subs.length,
+        subTaskCount: allSubs.length,
       },
       null,
       user?.id ?? null,
@@ -782,19 +984,26 @@ export function MyGroupTasksPage() {
             ) : (
               <>
                 {/*
-                  Nút Start. Nếu việc có slot nhóm → mở hộp thoại chọn slot
-                  (mục 10 của cập nhật BE) để gửi `scheduleSlotId` khi Start.
+                  Nút Start.
+                  - Việc CÓ việc con → BE bắt buộc `subTaskId` → mở hộp thoại
+                    để chọn việc con (và slot nếu có).
+                  - Việc KHÔNG có việc con → bấm là chạy thẳng; nếu việc có slot
+                    nhóm thì vẫn mở hộp thoại chọn slot (mục 10 của cập nhật BE).
                 */}
-                {slotsForTask.length > 0 ? (
+                {needsSubTask || slotsForTask.length > 0 ? (
                   <button
                     type="button"
                     className="mgt-btn mgt-btn--primary mgt-btn--sm"
-                    onClick={() => openSlotPicker(task)}
-                    disabled={starting || !!current || !canStart}
+                    onClick={() => openStartDialog(task)}
+                    disabled={starting || !!current || !canStart || !subsLoaded}
                     title={
-                      canStart
-                        ? "Start a focus session and pick a time slot"
-                        : "Only the assignee can start this task"
+                      !subsLoaded
+                        ? "Loading the subtasks of this task…"
+                        : canStart
+                          ? needsSubTask
+                            ? "Pick the subtask you are working on"
+                            : "Start a focus session and pick a time slot"
+                          : "Only the assignee can start this task"
                     }
                   >
                     <span className="material-symbols-outlined mgt-btn-icon">
@@ -807,11 +1016,13 @@ export function MyGroupTasksPage() {
                     type="button"
                     className="mgt-btn mgt-btn--primary mgt-btn--sm"
                     onClick={() => void handleStart(task)}
-                    disabled={starting || !!current || !canStart}
+                    disabled={starting || !!current || !canStart || !subsLoaded}
                     title={
-                      canStart
-                        ? "Start a focus session"
-                        : "Only the assignee can start this task"
+                      !subsLoaded
+                        ? "Loading the subtasks of this task…"
+                        : canStart
+                          ? "Start a focus session"
+                          : "Only the assignee can start this task"
                     }
                   >
                     <span className="material-symbols-outlined mgt-btn-icon">
@@ -867,43 +1078,59 @@ export function MyGroupTasksPage() {
         </div>
 
         {/* Việc con */}
-        {subs.length > 0 && (
+        {allSubs.length > 0 && (
           <ul className="mgt-sub-list">
-            {subs.map((s) => {
+            {allSubs.map((s) => {
               const sst = taskStatusLabel(s.status);
               const runningSub =
                 current?.groupTaskId === task.taskId &&
-                current.subTaskId === s.subTaskId
+                current.subTaskId === s.id
                   ? current
                   : null;
+              /** Mình có bấm giờ được việc con này không? */
+              const canStartSub = canStartSubTask(s, task.taskId);
               return (
-                <li key={s.subTaskId} className="mgt-sub">
+                <li key={s.id} className="mgt-sub">
                   <span
                     className={`mgt-status mgt-status--${sst.tone} mgt-status--sm`}
                   >
                     {sst.label}
                   </span>
                   <span className="mgt-sub-name">{s.title}</span>
+                  {/*
+                    Việc con giao cho người khác → chỉ hiện tên người làm,
+                    không cho bấm giờ (BE chỉ cho assignee bấm giờ).
+                  */}
+                  {!canStartSub && s.assigneeName ? (
+                    <span className="mgt-sub-assignee">{s.assigneeName}</span>
+                  ) : null}
                   {runningSub ? (
                     <span className="mgt-running mgt-running--sm">
                       <span className="mgt-running-dot" aria-hidden="true" />
                       {fmtElapsed(elapsed)}
                     </span>
-                  ) : (
+                  ) : canStartSub ? (
                     <button
                       type="button"
                       className="mgt-btn mgt-btn--ghost mgt-btn--sm"
                       onClick={() =>
-                        void handleStart(task, s.subTaskId)
+                        slotsForTask.length > 0
+                          ? openStartDialog(task, s.id)
+                          : void handleStart(task, s.id)
                       }
                       disabled={starting || !!current}
+                      title={
+                        slotsForTask.length > 0
+                          ? "Start a focus session and pick a time slot"
+                          : "Start a focus session"
+                      }
                     >
                       <span className="material-symbols-outlined mgt-btn-icon">
                         play_arrow
                       </span>
                       <span>Start</span>
                     </button>
-                  )}
+                  ) : null}
                 </li>
               );
             })}
@@ -951,7 +1178,7 @@ export function MyGroupTasksPage() {
                             {fmtMinutes(u.minutes)}
                           </span>
                           <span className="mgt-time-count">
-                            {u.sessionCount} phiên
+                            {u.sessionCount} sessions
                           </span>
                         </li>
                       ))}
@@ -995,8 +1222,8 @@ export function MyGroupTasksPage() {
               <span>My Group Work</span>
             </h1>
             <p className="mgt-sub">
-              Việc và việc con được giao cho bạn trong các nhóm — kèm bấm giờ
-              và báo cáo thời gian thực tế.
+              Tasks and subtasks assigned to you across groups — with time
+              tracking and real-time reporting.
             </p>
           </div>
         </header>
@@ -1039,12 +1266,12 @@ export function MyGroupTasksPage() {
                     <div className="mgt-cr-change">
                       {cr.currentFixedStart && (
                         <span className="mgt-cr-dim">
-                          Hiện tại: {fmtGroupDateTime(cr.currentFixedStart)}
+                          Current: {fmtGroupDateTime(cr.currentFixedStart)}
                         </span>
                       )}
                       {cr.newFixedStart && (
                         <span className="mgt-cr-new">
-                          Mới: {fmtGroupDateTime(cr.newFixedStart)}
+                          New: {fmtGroupDateTime(cr.newFixedStart)}
                           {cr.newFixedEnd
                             ? ` → ${fmtGroupDateTime(cr.newFixedEnd)}`
                             : ""}
@@ -1052,7 +1279,7 @@ export function MyGroupTasksPage() {
                       )}
                       {cr.newDeadline && (
                         <span className="mgt-cr-new">
-                          Deadline mới: {fmtGroupDateTime(cr.newDeadline)}
+                          New deadline: {fmtGroupDateTime(cr.newDeadline)}
                         </span>
                       )}
                     </div>
@@ -1063,21 +1290,21 @@ export function MyGroupTasksPage() {
                       className="mgt-btn mgt-btn--primary mgt-btn--sm"
                       onClick={() => void handleApprove(cr)}
                     >
-                      Duyệt
+                      Approve
                     </button>
                     <button
                       type="button"
                       className="mgt-btn mgt-btn--ghost mgt-btn--sm"
                       onClick={() => void handleReject(cr)}
                     >
-                      Từ chối
+                      Reject
                     </button>
                     <button
                       type="button"
                       className="mgt-btn mgt-btn--ghost mgt-btn--sm"
                       onClick={() => void handleCancel(cr)}
                     >
-                      Rút
+                      Withdraw
                     </button>
                   </div>
                 </li>
@@ -1105,7 +1332,7 @@ export function MyGroupTasksPage() {
               className="mgt-btn mgt-btn--ghost"
               onClick={() => void load()}
             >
-              Thử lại
+              Try again
             </button>
           </div>
         ) : tasks.length === 0 && subTasks.length === 0 ? (
@@ -1115,7 +1342,7 @@ export function MyGroupTasksPage() {
             </span>
         <p>No group tasks are assigned to you.</p>
             <Link to="/groups" className="mgt-btn mgt-btn--ghost">
-              Xem các nhóm
+              View groups
             </Link>
           </div>
         ) : (
@@ -1133,7 +1360,7 @@ export function MyGroupTasksPage() {
         )}
       </div>
 
-      {/* ================= Hộp thoại chọn slot khi Start ================= */}
+      {/* ================= Hộp thoại chọn việc con / slot khi Start ================= */}
       {slotPickerFor && (
         <div
           className="mgt-modal-backdrop"
@@ -1153,9 +1380,9 @@ export function MyGroupTasksPage() {
                   className="material-symbols-outlined mgt-modal-title-icon"
                   aria-hidden="true"
                 >
-                  event_available
+                  {pickerHasSubTasks ? "checklist" : "event_available"}
                 </span>
-                Pick a time slot
+                {pickerHasSubTasks ? "Pick a subtask" : "Pick a time slot"}
               </h2>
               <button
                 type="button"
@@ -1172,67 +1399,124 @@ export function MyGroupTasksPage() {
             </div>
 
             <div className="mgt-modal-body">
-              <p className="mgt-modal-text">
-                Choose which scheduled block this session belongs to. Your
-                working time is then tracked against that slot.
-              </p>
+              {/* ---------- Việc con (BẮT BUỘC nếu việc cha có việc con) ---------- */}
+              {pickerHasSubTasks && (
+                <>
+                  <p className="mgt-modal-text">
+                    This task is split into subtasks. Pick the one you're
+                    working on — the time will be tracked on that subtask.
+                  </p>
+                  <ul className="mgt-slot-list">
+                    {pickerSubsAll.map((s) => {
+                      const sst = taskStatusLabel(s.status);
+                      const startable = canStartSubTask(s, slotPickerFor);
+                      return (
+                        <li key={s.id}>
+                          <label
+                            className={`mgt-slot-option${
+                              startable ? "" : " mgt-slot-option--disabled"
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="mgt-sub"
+                              value={s.id}
+                              checked={subPickerValue === s.id}
+                              disabled={!startable}
+                              onChange={() => setSubPickerValue(s.id)}
+                            />
+                            <span className="mgt-slot-option-body">
+                              <span className="mgt-slot-option-time">
+                                {s.title}
+                              </span>
+                              <span className="mgt-slot-option-meta">
+                                {sst.label}
+                                {s.assigneeName ? ` · ${s.assigneeName}` : ""}
+                                {!startable && s.assigneeName
+                                  ? " · not yours"
+                                  : ""}
+                              </span>
+                            </span>
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {!pickerHasStartableSub && (
+                    <p className="mgt-modal-text mgt-modal-text--warn">
+                      Every subtask of this task is assigned to someone else, so
+                      you can't start the timer here.
+                    </p>
+                  )}
+                </>
+              )}
 
-              <ul className="mgt-slot-list">
-                {(slotsByTask[slotPickerFor] ?? [])
-                  .filter((s) => !isClosedSlotStatus(s.status))
-                  .sort(
-                    (a, b) =>
-                      new Date(a.startTime).getTime() -
-                      new Date(b.startTime).getTime(),
-                  )
-                  .map((s) => (
-                    <li key={s.id}>
-                      <label className="mgt-slot-option">
-                        <input
-                          type="radio"
-                          name="mgt-slot"
-                          value={s.id}
-                          checked={slotPickerValue === s.id}
-                          onChange={() => setSlotPickerValue(s.id)}
-                        />
-                        <span className="mgt-slot-option-body">
-                          <span className="mgt-slot-option-time">
-                            {fmtGroupDateTime(s.startTime)} →{" "}
-                            {fmtGroupDateTime(s.endTime)}
-                          </span>
-                          <span className="mgt-slot-option-meta">
-                            {s.status}
-                            {s.proposedMinutes > 0
-                              ? ` · ${fmtMinutes(s.proposedMinutes)}`
-                              : ""}
-                          </span>
-                        </span>
-                      </label>
-                    </li>
-                  ))}
-              </ul>
+              {/* ---------- Slot nhóm (nếu việc có slot) ---------- */}
+              {pickerHasSlots && (
+                <>
+                  <p className="mgt-modal-text">
+                    Choose which scheduled block this session belongs to. Your
+                    working time is then tracked against that slot.
+                  </p>
 
-              {/*
-                Không chọn slot nào → vẫn cho phép bấm giờ (BE cho phép phiên
-                không gắn slot).
-              */}
-              <label className="mgt-slot-option">
-                <input
-                  type="radio"
-                  name="mgt-slot"
-                  value=""
-                  checked={slotPickerValue === ""}
-                  onChange={() => setSlotPickerValue("")}
-                />
-                <span className="mgt-slot-option-body">
-                  <span className="mgt-slot-option-time">
-                    No specific slot
-                  </span>
-                  <span className="mgt-slot-option-meta">
-                    Just track the time I spend on this task
-                  </span>
-                </span>
-              </label>
+                  <ul className="mgt-slot-list">
+                    {(slotsByTask[slotPickerFor] ?? [])
+                      .filter((s) => !isClosedSlotStatus(s.status))
+                      .sort(
+                        (a, b) =>
+                          new Date(a.startTime).getTime() -
+                          new Date(b.startTime).getTime(),
+                      )
+                      .map((s) => (
+                        <li key={s.id}>
+                          <label className="mgt-slot-option">
+                            <input
+                              type="radio"
+                              name="mgt-slot"
+                              value={s.id}
+                              checked={slotPickerValue === s.id}
+                              onChange={() => setSlotPickerValue(s.id)}
+                            />
+                            <span className="mgt-slot-option-body">
+                              <span className="mgt-slot-option-time">
+                                {fmtGroupDateTime(s.startTime)} →{" "}
+                                {fmtGroupDateTime(s.endTime)}
+                              </span>
+                              <span className="mgt-slot-option-meta">
+                                {s.status}
+                                {s.proposedMinutes > 0
+                                  ? ` · ${fmtMinutes(s.proposedMinutes)}`
+                                  : ""}
+                              </span>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                  </ul>
+
+                  {/*
+                    Không chọn slot nào → vẫn cho phép bấm giờ (BE cho phép phiên
+                    không gắn slot).
+                  */}
+                  <label className="mgt-slot-option">
+                    <input
+                      type="radio"
+                      name="mgt-slot"
+                      value=""
+                      checked={slotPickerValue === ""}
+                      onChange={() => setSlotPickerValue("")}
+                    />
+                    <span className="mgt-slot-option-body">
+                      <span className="mgt-slot-option-time">
+                        No specific slot
+                      </span>
+                      <span className="mgt-slot-option-meta">
+                        Just track the time I spend on this task
+                      </span>
+                    </span>
+                  </label>
+                </>
+              )}
             </div>
 
             <div className="mgt-form-actions">
@@ -1246,13 +1530,19 @@ export function MyGroupTasksPage() {
               <button
                 type="button"
                 className="mgt-btn mgt-btn--primary"
-                disabled={starting}
+                disabled={
+                  starting ||
+                  (pickerHasSubTasks && !subPickerValue) ||
+                  (pickerHasSubTasks && !pickerHasStartableSub)
+                }
                 onClick={() => {
                   const taskId = slotPickerFor;
                   const slotId = slotPickerValue || null;
+                  // ⚠️ Việc cha có việc con → BE bắt buộc `subTaskId` (thiếu → 400).
+                  const subId = pickerHasSubTasks ? subPickerValue || null : null;
                   setSlotPickerFor(null);
                   const task = tasks.find((t) => t.taskId === taskId);
-                  if (task) void handleStart(task, null, slotId);
+                  if (task) void handleStart(task, subId, slotId);
                 }}
               >
                 {starting ? "Starting…" : "Start session"}
@@ -1340,7 +1630,7 @@ export function MyGroupTasksPage() {
 
               <div className="mgt-field">
                 <label className="mgt-label" htmlFor="mgt-f-cr-deadline">
-                  Deadline mới
+                  New deadline
                 </label>
                 <input
                   id="mgt-f-cr-deadline"
@@ -1389,7 +1679,7 @@ export function MyGroupTasksPage() {
                   className="mgt-btn mgt-btn--ghost"
                   onClick={() => setCrOpen(false)}
                 >
-                  Huỷ
+                  Cancel
                 </button>
                 <button type="submit" className="mgt-btn mgt-btn--primary">
             Send request

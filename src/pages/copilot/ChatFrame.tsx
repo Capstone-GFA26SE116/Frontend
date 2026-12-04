@@ -181,7 +181,7 @@ export function ChatFrame(props: ChatFrameProps) {
           {companion ? companion.navigation : <div
             className="aic-mode"
             role="group"
-            aria-label="Chế độ AI"
+            aria-label="AI mode"
           >
             <button
               type="button"
@@ -189,7 +189,7 @@ export function ChatFrame(props: ChatFrameProps) {
               aria-pressed={mode === "discuss"}
               onClick={() => setMode("discuss")}
             >
-              Bàn bạc
+              Discuss
             </button>
             <button
               type="button"
@@ -201,16 +201,16 @@ export function ChatFrame(props: ChatFrameProps) {
                 onPlan();
               }}
             >
-              Lên kế hoạch
+              Build the plan
             </button>
           </div>}
         </div>
 
         {/* Thanh 3 bước */}
-        {!companion && <ol className="aic-steps" aria-label="Tiến trình">
-          <Step n={1} label="Bàn bạc" active={step === 1} done={step > 1} />
-          <Step n={2} label="Kế hoạch" active={step === 2} done={step > 2} />
-          <Step n={3} label="Xếp lịch" active={step === 3} done={false} />
+        {!companion && <ol className="aic-steps" aria-label="Progress">
+          <Step n={1} label="Discuss" active={step === 1} done={step > 1} />
+          <Step n={2} label="Plan" active={step === 2} done={step > 2} />
+          <Step n={3} label="Schedule" active={step === 3} done={false} />
         </ol>}
       </header>
 
@@ -220,18 +220,18 @@ export function ChatFrame(props: ChatFrameProps) {
           <div className="aic-mid__empty">
             <span className="material-symbols-outlined">forum</span>
             {companion ? <>
-              <p>Bạn muốn mình giúp gì cho dự án này?</p>
+              <p>What would you like help with on this project?</p>
               <div className="pc-actions">
                 <button type="button" className="aic-btn aic-btn--ghost" disabled={planLocked} onClick={() => {
-                  onDraftTextChange("Giúp tui lên danh sách việc cần làm trước khi bàn giao.");
+                  onDraftTextChange("Help me list the tasks I need to do before the handover.");
                   inputRef.current?.focus();
-                }}>Giúp tui lên danh sách việc cần làm trước khi bàn giao.</button>
-                {companion.sampleTask && <button type="button" className="aic-btn aic-btn--ghost" onClick={companion.onSampleTask}>Giúp tui chia nhỏ việc {companion.sampleTask}.</button>}
+                }}>Help me list the tasks I need to do before the handover.</button>
+                {companion.sampleTask && <button type="button" className="aic-btn aic-btn--ghost" onClick={companion.onSampleTask}>Help me break down {companion.sampleTask}.</button>}
               </div>
             </> : <p>
-              Dán brief của khách vào đây, hoặc bấm{" "}
-              <strong>Lên kế hoạch</strong> để AI tự chia dự án thành cột
-              mốc, việc và việc con.
+              Paste the client brief here, or hit{" "}
+              <strong>Build the plan</strong> and let AI split the project into
+              milestones, tasks and subtasks.
             </p>}
           </div>
         )}
@@ -251,7 +251,7 @@ export function ChatFrame(props: ChatFrameProps) {
         ))}
         {companion && canDraft && !planLocked && <div className="pc-actions">
           <button type="button" className="aic-btn aic-btn--secondary" disabled={busy} onClick={onPlan}>
-            {hasDraft ? "Cập nhật bản nháp" : "Tạo bản nháp việc mới"}
+            {hasDraft ? "Update the draft" : "Create a new task draft"}
           </button>
         </div>}
         {companion?.panel}
@@ -260,15 +260,15 @@ export function ChatFrame(props: ChatFrameProps) {
         {waiting && (
           <div className="aic-msg aic-msg--ai">
             <div className="aic-bubble aic-bubble--ai">
-              <span className="aic-typing" aria-label="AI đang trả lời">
+              <span className="aic-typing" aria-label="AI is replying">
                 <i />
                 <i />
                 <i />
               </span>
               <span className="aic-typing__text">
                 {mode === "plan"
-                  ? "AI đang chia dự án thành cột mốc, việc và việc con…"
-                  : "AI đang trả lời…"}
+                  ? "AI is splitting the project into milestones, tasks and subtasks…"
+                  : "AI is replying…"}
               </span>
             </div>
           </div>
@@ -285,7 +285,7 @@ export function ChatFrame(props: ChatFrameProps) {
                 onClick={onRetry}
               >
                 <span className="material-symbols-outlined">refresh</span>
-                Thử lại
+                Try again
               </button>
             </div>
           </div>
@@ -316,7 +316,7 @@ export function ChatFrame(props: ChatFrameProps) {
                 onClick={onOpenSchedule}
               >
                 <span className="material-symbols-outlined">event</span>
-                Xem & duyệt lịch
+                Review the schedule
               </button>
             </div>
           </div>
@@ -329,15 +329,15 @@ export function ChatFrame(props: ChatFrameProps) {
           <div className="aic-locked">
             <span className="material-symbols-outlined">lock</span>
             <div>
-              <strong>Chat AI có ở gói Pro/Premium</strong>
-              <p>Nâng cấp gói để bàn bạc và lập kế hoạch với AI.</p>
+              <strong>Chat AI is available on Pro/Premium plans</strong>
+              <p>Upgrade your plan to discuss and plan with AI.</p>
             </div>
             <button
               type="button"
               className="aic-btn aic-btn--primary"
               onClick={() => navigate("/pricing")}
             >
-              Nâng cấp
+              Upgrade
             </button>
           </div>
         ) : (
@@ -353,7 +353,7 @@ export function ChatFrame(props: ChatFrameProps) {
                       type="button"
                       className="aic-file__x"
                       onClick={() => removeFile(f.id)}
-                      aria-label={`Bỏ file ${f.file.name}`}
+                      aria-label={`Remove file ${f.file.name}`}
                     >
                       <span className="material-symbols-outlined">close</span>
                     </button>
@@ -378,20 +378,20 @@ export function ChatFrame(props: ChatFrameProps) {
                 className="aic-compose__attach"
                 onClick={() => fileRef.current?.click()}
                 disabled={busy || files.length + (companion?.documentCount ?? 0) >= MAX_FILES_PER_MESSAGE}
-                aria-label="Đính kèm file"
-                title="Đính kèm file (pdf, docx, txt, md, xlsx, csv)"
+                aria-label="Attach a file"
+                title="Attach a file (pdf, docx, txt, md, xlsx, csv)"
               >
                 <span className="material-symbols-outlined">attach_file</span>
               </button>
 
               <label className="aic-visually-hidden" htmlFor="aic-msg-input">
-                Nhập tin nhắn
+                Enter a message
               </label>
               <textarea
                 ref={inputRef}
                 id="aic-msg-input"
                 className="aic-compose__input"
-                placeholder={companion ? "Nhắn về dự án…" : "Hỏi, bàn bạc, nhờ viết email… (Enter để gửi)"}
+                placeholder={companion ? "Message about the project…" : "Ask, discuss, request an email draft… (Enter to send)"}
                 value={draftText}
                 onChange={(e) => onDraftTextChange(e.target.value)}
                 onKeyDown={handleKeyDown}
@@ -405,7 +405,7 @@ export function ChatFrame(props: ChatFrameProps) {
                 onClick={onSend}
                 disabled={!canSend || busy}
               >
-                Gửi
+                Send
               </button>
 
               {!companion && <button
@@ -415,16 +415,16 @@ export function ChatFrame(props: ChatFrameProps) {
                 disabled={busy}
               >
                 {waiting && screenState === "thinking"
-                  ? "Đang lên kế hoạch…"
+                  ? "Building the plan…"
                   : hasDraft
-                    ? "Cập nhật kế hoạch"
-                    : "Lên kế hoạch"}
+                    ? "Update the plan"
+                    : "Build the plan"}
               </button>}
             </div>
 
             {!companion && <p className="aic-compose__hint">
-              Ô chat = trò chuyện · Nút xanh = lập kế hoạch từ cả cuộc trò
-              chuyện · 1 lượt AI mỗi lần gửi
+              Chat box = talk · Blue button = build a plan from the whole
+              conversation · 1 AI credit per message
             </p>}
           </>
         )}
@@ -495,7 +495,7 @@ function MessageRow({
   if (msg.kind === "draft" && msg.draft) {
     if (companion && (msg.applied || msg.draft.applied)) {
       return <div className="aic-msg aic-msg--ai">
-        {savedReceipt ?? <div className="pc-panel">Đã lưu bản nháp vào dự án.</div>}
+        {savedReceipt ?? <div className="pc-panel">The draft was saved in the project.</div>}
       </div>;
     }
     return (
@@ -527,7 +527,7 @@ function MessageRow({
         {!companion && msg.ready_to_plan && (
           <span className="aic-chip aic-chip--ready">
             <span className="material-symbols-outlined">check_circle</span>
-            Sẵn sàng lên kế hoạch
+            Ready to plan
           </span>
         )}
 
@@ -536,8 +536,8 @@ function MessageRow({
             type="button"
             className="aic-copy"
             onClick={() => void navigator.clipboard?.writeText(msg.content)}
-            aria-label="Sao chép nội dung"
-            title="Sao chép"
+            aria-label="Copy content"
+            title="Copy"
           >
             <span className="material-symbols-outlined">content_copy</span>
           </button>
@@ -566,17 +566,17 @@ export function NotesCard({
     items: string[];
     tone: "ok" | "warn" | "muted";
   }[] = [
-    { key: "clear", label: "Đã rõ", items: notes.clear ?? [], tone: "ok" },
+    { key: "clear", label: "Clear", items: notes.clear ?? [], tone: "ok" },
     {
       key: "questions",
-      label: "Nên hỏi",
+      label: "Questions",
       items: notes.questions ?? [],
       tone: "muted",
     },
-    { key: "risks", label: "Rủi ro", items: notes.risks ?? [], tone: "warn" },
+    { key: "risks", label: "Risks", items: notes.risks ?? [], tone: "warn" },
     {
       key: "missing",
-      label: "Còn thiếu",
+      label: "Missing",
       items: notes.missing ?? [],
       tone: "muted",
     },
@@ -663,13 +663,13 @@ function DraftCard({
           account_tree
         </span>
         <span className="aic-draft__summary">
-          Bản nháp: {milestones.length} cột mốc · {taskCount} việc ·{" "}
-          {subtaskCount} việc con
+          Draft: {milestones.length} milestones · {taskCount} tasks ·{" "}
+          {subtaskCount} subtasks
         </span>
         {applied && (
           <span className="aic-chip aic-chip--applied">
             <span className="material-symbols-outlined">check</span>
-            Đã áp dụng
+            Applied
           </span>
         )}
       </div>
@@ -683,7 +683,7 @@ function DraftCard({
               const key = `${index}:${taskIndex}`;
               return <div className="pc-draft-item" key={key}>
                 {!applied && activeDraft && <input type="checkbox" checked={!excluded.has(key)}
-                  disabled={applying} aria-label={`Lưu ${task.title}`} onChange={() => setExcluded((previous) => {
+                  disabled={applying} aria-label={`Save ${task.title}`} onChange={() => setExcluded((previous) => {
                     const next = new Set(previous);
                     if (next.has(key)) next.delete(key);
                     else next.add(key);
@@ -727,7 +727,7 @@ function DraftCard({
           ))}
           {draft.numbers.total_estimated_minutes > 0 && (
             <span className="aic-num aic-num--total">
-              <span className="aic-num__k">Tổng</span>
+              <span className="aic-num__k">Total</span>
               <span className="aic-num__v">
                 {fmtDurationWords(draft.numbers.total_estimated_minutes)}
               </span>
@@ -762,9 +762,9 @@ function DraftCard({
                 className="aic-btn aic-btn--tiny"
                 hidden={companion}
                 onClick={() => onCreateFixedTask(r)}
-                title="Tạo task cố định"
+                title="Create fixed task"
               >
-                Tạo task cố định
+                Create fixed task
               </button>
             </div>
           ))}
@@ -776,7 +776,7 @@ function DraftCard({
         <div className="aic-draft__actions">
           <button type="button" className="aic-btn aic-btn--primary" disabled={applying || selectedCount === 0}
             onClick={() => onApplyOnly(messageId, selected)}>
-            {applying ? "Đang lưu…" : `Lưu ${selectedCount} việc vào dự án`}
+            {applying ? "Saving…" : `Save ${selectedCount} tasks in the project`}
           </button>
         </div>
       )}
@@ -793,10 +793,10 @@ function DraftCard({
                 <span className="material-symbols-outlined aic-spin">
                   progress_activity
                 </span>
-                Đang tạo việc và xếp lịch…
+                Creating tasks and scheduling…
               </>
             ) : (
-              "Áp dụng & xếp lịch"
+              "Apply and schedule"
             )}
           </button>
           <button
@@ -805,7 +805,7 @@ function DraftCard({
             disabled={applying}
             onClick={() => onApplyOnly(messageId)}
           >
-            Chỉ áp dụng
+            Apply only
           </button>
         </div>
       )}
@@ -830,10 +830,10 @@ function DraftMilestone({
       <header className="aic-dms__head">
         <span className="aic-dms__title">{milestone.title}</span>
         <span className="aic-dms__deadline">
-          hạn {fmtShortDate(milestone.deadline)}
+          due {fmtShortDate(milestone.deadline)}
         </span>
         <span className="aic-dms__count">
-          {milestone.tasks?.length ?? 0} việc
+          {milestone.tasks?.length ?? 0} tasks
         </span>
       </header>
 
@@ -883,7 +883,7 @@ function DraftTask({
         <span className="aic-dtask__title">{task.title}</span>
         <span className="aic-dtask__meta">
           {fmtDuration(task.estimated_minutes)}
-          {subtasks.length > 0 && ` · ${subtasks.length} việc con`}
+          {subtasks.length > 0 && ` · ${subtasks.length} subtasks`}
         </span>
       </button>
 

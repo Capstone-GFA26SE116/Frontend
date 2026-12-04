@@ -1730,6 +1730,65 @@
   text-decoration: none;
 }
 
+/* ============================================================
+ * Dự án đã lưu trữ (Archived) — khu vực cho phép Restore
+ * ============================================================ */
+.proj-archived {
+  margin-top: 24px;
+}
+
+.proj-archived-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.proj-archived-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  background: var(--surface, rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+
+.proj-archived-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.proj-archived-name {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proj-archived-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
+
+.proj-archived-meta .material-symbols-outlined {
+  font-size: 14px;
+}
+
 .proj-field-hint {
   margin: 6px 0 0;
   font-size: 12px;

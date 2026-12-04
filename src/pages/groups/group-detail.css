@@ -226,6 +226,50 @@
   order: 2;
 }
 
+/* ============================================================
+ * Banner "Archived" — nhóm đã lưu trữ → chỉ đọc
+ * ============================================================ */
+.gdt-archived-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--primary, #00d992) 8%, transparent);
+  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.08));
+  border-left: 3px solid var(--primary, #00d992);
+  border-radius: 8px;
+}
+
+.gdt-archived-icon {
+  font-size: 20px;
+  color: var(--primary, #00d992);
+  flex-shrink: 0;
+}
+
+.gdt-archived-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.gdt-archived-text strong {
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--body, #bdbdbd);
+}
+
+.gdt-archived-text span {
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute, #8a8a8a);
+}
+
 /* ===========================================================
  * Buttons
  * =========================================================== */

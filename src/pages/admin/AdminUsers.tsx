@@ -28,35 +28,40 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang quản lý người dùng.
+ * User management page.
  *
  * API: GET/POST /api/admin/users, GET/PUT/DELETE /api/admin/users/{id},
  *      POST /api/admin/users/{id}/restore
  *
- * Luật quan trọng (ADMIN_FE.md mục 3):
- *  - Đổi `role` → BẮT BUỘC lý do (header X-Admin-Reason).
- *  - Khoá tài khoản (DELETE) → BẮT BUỘC lý do.
- *  - Không xoá/hạ quyền Admin cuối cùng; Admin không tự xoá mình.
- *  - Đổi role chỉ có hiệu lực với token mới.
+ * Important rules (ADMIN_FE.md section 3):
+ *  - Changing `role` → reason REQUIRED (X-Admin-Reason header).
+ *  - Locking an account (DELETE) → reason REQUIRED.
+ *  - The last Admin cannot be deleted or demoted; an Admin cannot delete themselves.
+ *  - A role change only applies to new tokens.
  */
 
-const VND = new Intl.NumberFormat("vi-VN");
+const VND = new Intl.NumberFormat("en-US");
 
-/** Các role BE chấp nhận (fallback khi BE đổi danh sách). */
-const ROLE_OPTIONS = ["Admin", "User", "Student"];
+/**
+ * Roles accepted by the backend.
+ *
+ * BE only knows two roles: `Admin` and `Freelancer` (see `FE_CHANGES.md`
+ * section 1.1 — new accounts are created with role `Freelancer`).
+ */
+const ROLE_OPTIONS = ["Admin", "Freelancer"];
 
 const PAGE_SIZE = 20;
 
 function formatVnd(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return `${VND.format(value)} đ`;
+  return `${VND.format(value)} VND`;
 }
 
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("vi-VN", {
+  return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -66,9 +71,10 @@ function formatDateTime(iso: string | null | undefined): string {
 }
 
 function roleTone(role: string): "accent" | "neutral" | "warn" {
-  if (role.toLowerCase() === "admin") return "accent";
-  if (role.toLowerCase() === "student") return "warn";
-  return "neutral";
+  const r = role.trim().toLowerCase();
+  if (r === "admin") return "accent";
+  if (r === "freelancer") return "neutral";
+  return "warn";
 }
 
 export function AdminUsers() {
@@ -80,7 +86,7 @@ export function AdminUsers() {
 
   const [toast, setToast] = useState<AdminToastState>(EMPTY_TOAST);
 
-  // --- Modal / hành động ---
+  // --- Modal / actions ---
   const [detailId, setDetailId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [lockTarget, setLockTarget] = useState<AdminUserListItemDto | null>(null);
@@ -92,7 +98,7 @@ export function AdminUsers() {
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   /**
-   * setState diễn ra sau `await` (trong hook) → không vi phạm
+   * setState happens after `await` (inside the hook) → no violation
    * `react-hooks/set-state-in-effect`.
    */
   const { data, loading, error, reload } = useAdminLoad(
@@ -121,15 +127,7 @@ export function AdminUsers() {
     setPage(1);
   }
 
-  function resetFilters() {
-    setSearchInput("");
-    setSearch("");
-    setRoleFilter("");
-    setIncludeDeleted(false);
-    setPage(1);
-  }
-
-  /** Khoá tài khoản — bắt buộc lý do (header X-Admin-Reason). */
+  /** Lock an account — reason required (X-Admin-Reason header). */
   async function handleLock() {
     if (!lockTarget) return;
     if (!lockReason.trim()) return;
@@ -142,7 +140,7 @@ export function AdminUsers() {
       setToast({
         visible: true,
         tone: "error",
-        message: res.error ?? "Không khoá được tài khoản.",
+        message: res.error ?? "Could not lock the account.",
       });
       return;
     }
@@ -152,12 +150,12 @@ export function AdminUsers() {
     setToast({
       visible: true,
       tone: "success",
-      message: `Đã khoá tài khoản ${lockTarget.email}.`,
+      message: `Locked account ${lockTarget.email}.`,
     });
     reload();
   }
 
-  /** Khôi phục tài khoản đã khoá. */
+  /** Restore a locked account. */
   async function handleRestore() {
     if (!restoreTarget) return;
 
@@ -169,7 +167,7 @@ export function AdminUsers() {
       setToast({
         visible: true,
         tone: "error",
-        message: res.error ?? "Không khôi phục được tài khoản.",
+        message: res.error ?? "Could not restore the account.",
       });
       return;
     }
@@ -178,7 +176,7 @@ export function AdminUsers() {
     setToast({
       visible: true,
       tone: "success",
-      message: `Đã khôi phục tài khoản ${restoreTarget.email}.`,
+      message: `Restored account ${restoreTarget.email}.`,
     });
     reload();
   }
@@ -187,11 +185,11 @@ export function AdminUsers() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">QUẢN LÝ NGƯỜI DÙNG</span>
-          <h1 className="adm-page-title">Người dùng</h1>
+          <span className="adm-eyebrow">USER MANAGEMENT</span>
+          <h1 className="adm-page-title">Users</h1>
           <p className="adm-page-sub">
-            Tìm kiếm, đổi vai trò, khoá và khôi phục tài khoản. Mọi thao tác ghi đều
-            được ghi vào nhật ký Admin.
+            Search, change roles, lock and restore accounts. Every write
+            operation is recorded in the Admin audit log.
           </p>
         </div>
         <div className="adm-page-head__actions">
@@ -203,17 +201,17 @@ export function AdminUsers() {
             <span className="material-symbols-outlined" aria-hidden="true">
               person_add
             </span>
-            Tạo tài khoản
+            Create account
           </button>
         </div>
       </div>
 
-      {/* ============ Bộ lọc ============ */}
+      {/* ============ Filters ============ */}
       <section className="adm-card adm-card--filter">
         <div className="adm-filter adm-filter--wrap">
           <div className="adm-field adm-field--grow">
             <label className="adm-label" htmlFor="adm-user-search">
-              Tìm kiếm
+              Search
             </label>
             <div className="adm-search">
               <span className="material-symbols-outlined adm-search__icon" aria-hidden="true">
@@ -223,7 +221,7 @@ export function AdminUsers() {
                 id="adm-user-search"
                 type="search"
                 className="adm-input adm-search__input"
-                placeholder="Tên hoặc email…"
+                placeholder="Name or email…"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -235,7 +233,7 @@ export function AdminUsers() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-user-role">
-              Vai trò
+              Role
             </label>
             <select
               id="adm-user-role"
@@ -246,7 +244,7 @@ export function AdminUsers() {
                 setPage(1);
               }}
             >
-              <option value="">Tất cả</option>
+              <option value="">All</option>
               {ROLE_OPTIONS.map((r) => (
                 <option key={r} value={r}>
                   {r}
@@ -264,7 +262,7 @@ export function AdminUsers() {
                 setPage(1);
               }}
             />
-            <span>Hiện tài khoản đã khoá</span>
+            <span>Show locked accounts</span>
           </label>
 
           <div className="adm-filter__actions">
@@ -272,40 +270,32 @@ export function AdminUsers() {
               <span className="material-symbols-outlined" aria-hidden="true">
                 search
               </span>
-              Lọc
-            </button>
-            <button type="button" className="adm-btn adm-btn--outline" onClick={resetFilters}>
-              Đặt lại
+              Filter
             </button>
           </div>
         </div>
       </section>
 
-      {/* ============ Bảng ============ */}
+      {/* ============ Table ============ */}
       <section className="adm-card">
         <header className="adm-card__head">
           <div>
-            <span className="adm-eyebrow">DANH SÁCH</span>
+            <span className="adm-eyebrow">LIST</span>
             <h2 className="adm-card__title">
-              {loading ? "Đang tải…" : `${totalCount} tài khoản`}
+              {loading ? "Loading…" : `${totalCount} accounts`}
             </h2>
           </div>
         </header>
 
         {loading ? (
-          <AdminLoading label="Đang tải người dùng…" />
+          <AdminLoading label="Loading users…" />
         ) : error ? (
           <AdminErrorState message={error} onRetry={reload} />
         ) : items.length === 0 ? (
           <AdminEmptyState
             icon="group"
-            title="Không có người dùng nào khớp bộ lọc"
-            hint="Thử đổi từ khoá, bỏ lọc vai trò hoặc bật hiện tài khoản đã khoá."
-            action={
-              <button type="button" className="adm-btn adm-btn--outline" onClick={resetFilters}>
-                Đặt lại bộ lọc
-              </button>
-            }
+            title="No users match the filters"
+            hint="Try a different keyword, clear the role filter, or show locked accounts."
           />
         ) : (
           <>
@@ -313,12 +303,12 @@ export function AdminUsers() {
               <table className="adm-table">
                 <thead>
                   <tr>
-                    <th scope="col">Người dùng</th>
-                    <th scope="col">Vai trò</th>
-                    <th scope="col">Gói hiện tại</th>
-                    <th scope="col" className="adm-table__num">Ngày tạo</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col" className="adm-table__actions">Thao tác</th>
+                    <th scope="col">User</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Current plan</th>
+                    <th scope="col" className="adm-table__num">Created</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="adm-table__actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -330,7 +320,7 @@ export function AdminUsers() {
                             {(u.fullName || u.email || "?").charAt(0).toUpperCase()}
                           </span>
                           <div className="adm-user-cell__info">
-                            <span className="adm-table__strong">{u.fullName || "Chưa đặt tên"}</span>
+                            <span className="adm-table__strong">{u.fullName || "Unnamed"}</span>
                             <span className="adm-user-cell__email">{u.email}</span>
                           </div>
                         </div>
@@ -344,7 +334,7 @@ export function AdminUsers() {
                             <span>{u.currentPlanName}</span>
                             {u.currentPlanEndAt && (
                               <span className="adm-plan-cell__end adm-mono">
-                                đến {formatDateTime(u.currentPlanEndAt)}
+                                until {formatDateTime(u.currentPlanEndAt)}
                               </span>
                             )}
                           </div>
@@ -355,11 +345,11 @@ export function AdminUsers() {
                       <td className="adm-table__num adm-mono">{formatDateTime(u.createdAt)}</td>
                       <td>
                         {u.deletedAt ? (
-                          <AdminPill tone="danger">Đã khoá</AdminPill>
+                          <AdminPill tone="danger">Locked</AdminPill>
                         ) : u.onboardingCompleted ? (
-                          <AdminPill tone="success">Hoàn tất</AdminPill>
+                          <AdminPill tone="success">Completed</AdminPill>
                         ) : (
-                          <AdminPill tone="warn">Chưa onboarding</AdminPill>
+                          <AdminPill tone="warn">Not onboarded</AdminPill>
                         )}
                       </td>
                       <td className="adm-table__actions">
@@ -372,7 +362,7 @@ export function AdminUsers() {
                             <span className="material-symbols-outlined" aria-hidden="true">
                               visibility
                             </span>
-                            Chi tiết
+                            Details
                           </button>
                           {u.deletedAt ? (
                             <button
@@ -384,7 +374,7 @@ export function AdminUsers() {
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 restore
                               </span>
-                              Khôi phục
+                              Restore
                             </button>
                           ) : (
                             <button
@@ -395,7 +385,7 @@ export function AdminUsers() {
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 lock
                               </span>
-                              Khoá
+                              Lock
                             </button>
                           )}
                         </div>
@@ -434,32 +424,32 @@ export function AdminUsers() {
             setToast({
               visible: true,
               tone: "success",
-              message: "Đã tạo tài khoản. Người dùng có thể đăng nhập bằng email này.",
+              message: "Account created. The user can sign in with this email.",
             });
           }}
           onToast={setToast}
         />
       )}
 
-      {/* ============ Khoá tài khoản (bắt buộc lý do) ============ */}
+      {/* ============ Lock account (reason required) ============ */}
       <AdminConfirmDialog
         open={lockTarget !== null}
-        eyebrow="HÀNH ĐỘNG KHÔNG THỂ HOÀN TÁC"
-        title="Khoá tài khoản"
+        eyebrow="IRREVERSIBLE ACTION"
+        title="Lock account"
         danger
         busy={lockBusy}
-        confirmLabel="Khoá tài khoản"
+        confirmLabel="Lock account"
         reasonRequired
         reason={lockReason}
         onReasonChange={setLockReason}
         message={
           <>
             <p>
-              Khoá tài khoản <strong>{lockTarget?.email}</strong> sẽ thu hồi mọi phiên
-              đăng nhập và huỷ liên kết Google.
+              Lock account <strong>{lockTarget?.email}</strong> will revoke every sign-in
+              session and cancel the Google link.
             </p>
             <p className="adm-confirm__note">
-              Dữ liệu vẫn được giữ. Có thể khôi phục tài khoản sau.
+              The data is kept. The account can be restored later.
             </p>
           </>
         }
@@ -470,20 +460,20 @@ export function AdminUsers() {
         onConfirm={handleLock}
       />
 
-      {/* ============ Khôi phục ============ */}
+      {/* ============ Restore ============ */}
       <AdminConfirmDialog
         open={restoreTarget !== null}
-        title="Khôi phục tài khoản"
+        title="Restore account"
         busy={restoreBusy}
-        confirmLabel="Khôi phục"
+        confirmLabel="Restore"
         message={
           <>
             <p>
-              Khôi phục tài khoản <strong>{restoreTarget?.email}</strong>?
+              Restore account <strong>{restoreTarget?.email}</strong>?
             </p>
             <p className="adm-confirm__note">
-              Người dùng sẽ đăng nhập lại được và liên kết Google có thể cần kết nối
-              lại.
+              The user will be able to sign in again, and the Google link may need to be
+              reconnected.
             </p>
           </>
         }
@@ -497,7 +487,7 @@ export function AdminUsers() {
 }
 
 /* ================================================================
- * Chi tiết người dùng + sửa role
+ * User details + role editing
  * ================================================================ */
 
 function AdminUserDetailDialog({
@@ -528,7 +518,7 @@ function AdminUserDetailDialog({
     [userId],
   );
 
-  // Đồng bộ select với role hiện tại khi dữ liệu vừa tải xong.
+  // Sync the select with the current role once the data has loaded.
   const [syncedRole, setSyncedRole] = useState<string | null>(null);
   if (detail && syncedRole !== detail.id) {
     setSyncedRole(detail.id);
@@ -542,11 +532,11 @@ function AdminUserDetailDialog({
     setRoleError(null);
 
     if (!roleChanged) {
-      setRoleError("Vai trò không thay đổi.");
+      setRoleError("The role has not changed.");
       return;
     }
     if (!roleReason.trim()) {
-      setRoleError("Đổi vai trò bắt buộc phải có lý do.");
+      setRoleError("Please explain why you are changing this role.");
       return;
     }
 
@@ -559,14 +549,14 @@ function AdminUserDetailDialog({
     setSaving(false);
 
     if (!res.ok) {
-      setRoleError(res.error ?? "Không đổi được vai trò.");
+      setRoleError(res.error ?? "Could not change the role.");
       return;
     }
 
     onToast({
       visible: true,
       tone: "success",
-      message: `Đã đổi vai trò sang ${role}. Thay đổi có hiệu lực với token mới.`,
+      message: `Changed the role to ${role}. The change applies to new tokens.`,
     });
     setRoleReason("");
     onChanged();
@@ -577,13 +567,13 @@ function AdminUserDetailDialog({
     <AdminModal
       open
       wide
-      title="Chi tiết người dùng"
-      eyebrow={detail?.email ?? "ĐANG TẢI"}
+      title="User details"
+      eyebrow={detail?.email ?? "LOADING"}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="adm-btn adm-btn--outline" onClick={onClose}>
-            Đóng
+            Close
           </button>
           <button
             type="button"
@@ -596,21 +586,21 @@ function AdminUserDetailDialog({
                 progress_activity
               </span>
             )}
-            Lưu vai trò
+            Save role
           </button>
         </>
       }
     >
       {loading ? (
-        <AdminLoading label="Đang tải chi tiết…" />
+        <AdminLoading label="Loading details…" />
       ) : error || !detail ? (
-        <AdminErrorState message={error ?? "Không có dữ liệu."} onRetry={reload} />
+        <AdminErrorState message={error ?? "No data."} onRetry={reload} />
       ) : (
         <div className="adm-detail">
-          {/* ---------- Thông tin cơ bản ---------- */}
+          {/* ---------- Basic information ---------- */}
           <div className="adm-detail__grid">
             <div className="adm-detail__item">
-              <span className="adm-meta-row__label">Họ tên</span>
+              <span className="adm-meta-row__label">Full name</span>
               <strong>{detail.fullName || "—"}</strong>
             </div>
             <div className="adm-detail__item">
@@ -618,11 +608,11 @@ function AdminUserDetailDialog({
               <strong className="adm-mono">{detail.email}</strong>
             </div>
             <div className="adm-detail__item">
-              <span className="adm-meta-row__label">Ngày tạo</span>
+              <span className="adm-meta-row__label">Created</span>
               <strong className="adm-mono">{formatDateTime(detail.createdAt)}</strong>
             </div>
             <div className="adm-detail__item">
-              <span className="adm-meta-row__label">Múi giờ</span>
+              <span className="adm-meta-row__label">Time zone</span>
               <strong className="adm-mono">{detail.timeZone ?? "—"}</strong>
             </div>
             <div className="adm-detail__item">
@@ -630,43 +620,43 @@ function AdminUserDetailDialog({
               <strong>{detail.googleCalendarStatus ?? "—"}</strong>
             </div>
             <div className="adm-detail__item">
-              <span className="adm-meta-row__label">Gói hiện tại</span>
+              <span className="adm-meta-row__label">Current plan</span>
               <strong>{detail.currentPlanName ?? "—"}</strong>
             </div>
           </div>
 
-          {/* ---------- Số liệu ---------- */}
+          {/* ---------- Metrics ---------- */}
           <div className="adm-stat-row">
             <div className="adm-stat">
               <span className="adm-stat__value adm-mono">{detail.projectCount}</span>
-              <span className="adm-stat__label">Dự án</span>
+              <span className="adm-stat__label">Projects</span>
             </div>
             <div className="adm-stat">
               <span className="adm-stat__value adm-mono">{detail.taskCount}</span>
-              <span className="adm-stat__label">Task</span>
+              <span className="adm-stat__label">Tasks</span>
             </div>
             <div className="adm-stat">
               <span className="adm-stat__value adm-mono">{detail.paymentCount}</span>
-              <span className="adm-stat__label">Giao dịch</span>
+              <span className="adm-stat__label">Transactions</span>
             </div>
             <div className="adm-stat">
               <span className="adm-stat__value adm-mono">{detail.aiCallCount}</span>
-              <span className="adm-stat__label">Lượt AI</span>
+              <span className="adm-stat__label">AI calls</span>
             </div>
             <div className="adm-stat">
               <span className="adm-stat__value adm-mono adm-stat__value--vnd">
                 {formatVnd(detail.totalPaid)}
               </span>
-              <span className="adm-stat__label">Đã thanh toán</span>
+              <span className="adm-stat__label">Paid</span>
             </div>
           </div>
 
-          {/* ---------- Đổi vai trò ---------- */}
+          {/* ---------- Change role ---------- */}
           <div className="adm-section">
-            <h3 className="adm-section__title">Vai trò</h3>
+            <h3 className="adm-section__title">Role</h3>
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-detail-role">
-                Vai trò mới
+                New role
               </label>
               <select
                 id="adm-detail-role"
@@ -689,40 +679,36 @@ function AdminUserDetailDialog({
               <>
                 <AdminReasonField
                   value={roleReason}
-                  onChange={setRoleReason}
+                  onChange={(v) => {
+                    setRoleReason(v);
+                    if (roleError) setRoleError(null);
+                  }}
                   id="adm-role-reason"
-                  placeholder="Ví dụ: Cấp quyền quản trị cho đồng nghiệp mới nhận việc"
+                  error={roleError ?? undefined}
+                  placeholder="Example: Grant admin rights to a new colleague"
                 />
-                {roleError && (
-                  <p className="adm-inline-error" role="alert">
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      error
-                    </span>
-                    {roleError}
-                  </p>
-                )}
                 <p className="adm-hint">
-                  Đổi vai trò chỉ có hiệu lực với token đăng nhập mới — token cũ vẫn giữ
-                  vai trò cũ đến khi hết hạn.
+                  A role change only applies to new sign-in tokens — the old token keeps
+                  the previous role until it expires.
                 </p>
               </>
             )}
           </div>
 
-          {/* ---------- Gói đăng ký ---------- */}
+          {/* ---------- Subscription plans ---------- */}
           <div className="adm-section">
-            <h3 className="adm-section__title">Gói đăng ký</h3>
+            <h3 className="adm-section__title">Subscription plans</h3>
             {detail.subscriptions.length === 0 ? (
-              <p className="adm-muted">Chưa có gói đăng ký nào.</p>
+              <p className="adm-muted">No subscription plans yet.</p>
             ) : (
               <div className="adm-table-wrap">
                 <table className="adm-table adm-table--compact">
                   <thead>
                     <tr>
-                      <th scope="col">Gói</th>
-                      <th scope="col">Trạng thái</th>
+                      <th scope="col">Plan</th>
+                      <th scope="col">Status</th>
                       <th scope="col" className="adm-table__num">AI calls</th>
-                      <th scope="col" className="adm-table__num">Hết hạn</th>
+                      <th scope="col" className="adm-table__num">Expires</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -748,20 +734,20 @@ function AdminUserDetailDialog({
             )}
           </div>
 
-          {/* ---------- Giao dịch gần đây ---------- */}
+          {/* ---------- Recent transactions ---------- */}
           <div className="adm-section">
-            <h3 className="adm-section__title">Giao dịch gần đây</h3>
+            <h3 className="adm-section__title">Recent transactions</h3>
             {detail.recentPayments.length === 0 ? (
-              <p className="adm-muted">Chưa có giao dịch nào.</p>
+              <p className="adm-muted">No transactions yet.</p>
             ) : (
               <div className="adm-table-wrap">
                 <table className="adm-table adm-table--compact">
                   <thead>
                     <tr>
-                      <th scope="col">Mã đơn</th>
-                      <th scope="col">Gói</th>
-                      <th scope="col">Trạng thái</th>
-                      <th scope="col" className="adm-table__num">Số tiền</th>
+                      <th scope="col">Order ID</th>
+                      <th scope="col">Plan</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="adm-table__num">Amount</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -791,7 +777,7 @@ function AdminUserDetailDialog({
 }
 
 /* ================================================================
- * Tạo tài khoản trước khi đăng nhập Google
+ * Create an account ahead of the first Google sign-in
  * ================================================================ */
 
 function AdminCreateUserDialog({
@@ -805,7 +791,7 @@ function AdminCreateUserDialog({
 }) {
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState("User");
+  const [role, setRole] = useState("Freelancer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -814,11 +800,11 @@ function AdminCreateUserDialog({
     setError(null);
 
     if (!email.trim()) {
-      setError("Email là bắt buộc.");
+      setError("Email is required.");
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Email không hợp lệ.");
+      setError("Invalid email address.");
       return;
     }
 
@@ -831,14 +817,14 @@ function AdminCreateUserDialog({
     setBusy(false);
 
     if (!res.ok) {
-      setError(res.error ?? "Không tạo được tài khoản.");
+      setError(res.error ?? "Could not create the account.");
       return;
     }
 
     onToast({
       visible: true,
       tone: "success",
-      message: "Đã tạo tài khoản.",
+      message: "Account created.",
     });
     onCreated();
   }
@@ -846,8 +832,8 @@ function AdminCreateUserDialog({
   return (
     <AdminModal
       open
-      title="Tạo tài khoản"
-      eyebrow="TÀI KHOẢN CHỜ ĐĂNG NHẬP GOOGLE"
+      title="Create account"
+      eyebrow="ACCOUNT AWAITING GOOGLE SIGN-IN"
       onClose={busy ? () => undefined : onClose}
       footer={
         <>
@@ -857,7 +843,7 @@ function AdminCreateUserDialog({
             onClick={onClose}
             disabled={busy}
           >
-            Huỷ
+            Cancel
           </button>
           <button
             type="submit"
@@ -870,20 +856,20 @@ function AdminCreateUserDialog({
                 progress_activity
               </span>
             )}
-            Tạo tài khoản
+            Create account
           </button>
         </>
       }
     >
       <form id="adm-create-user-form" className="adm-form" onSubmit={handleSubmit}>
         <p className="adm-hint adm-hint--block">
-          Tạo sẵn tài khoản để chủ nhân đăng nhập bằng Google. Khi họ đăng nhập đúng
-          email này, tài khoản sẽ được liên kết tự động.
+          Pre-create an account so its owner can sign in with Google. Once they sign
+          in with this email, the account is linked automatically.
         </p>
 
         <div className="adm-field">
           <label className="adm-label" htmlFor="adm-create-email">
-            Email <span className="adm-req">*bắt buộc*</span>
+            Email <span className="adm-req">*required*</span>
           </label>
           <input
             id="adm-create-email"
@@ -898,7 +884,7 @@ function AdminCreateUserDialog({
 
         <div className="adm-field">
           <label className="adm-label" htmlFor="adm-create-name">
-            Họ và tên
+            Full name
           </label>
           <input
             id="adm-create-name"
@@ -906,14 +892,14 @@ function AdminCreateUserDialog({
             className="adm-input"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            placeholder="Nguyễn Văn A"
+            placeholder="Alex Nguyen"
             autoComplete="off"
           />
         </div>
 
         <div className="adm-field">
           <label className="adm-label" htmlFor="adm-create-role">
-            Vai trò
+            Role
           </label>
           <select
             id="adm-create-role"

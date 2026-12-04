@@ -344,7 +344,7 @@ export function GroupAssigneeSuggestionsModal({
                         >
                           person_check
                         </span>
-                        Giao việc
+                        Assign
                       </button>
                     </div>
                   </li>

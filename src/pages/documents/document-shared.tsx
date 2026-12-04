@@ -87,8 +87,8 @@ export function DocumentRow({
             href={doc.linkUrl ?? "#"}
             target="_blank"
             rel="noopener noreferrer"
-            title="Mở liên kết"
-            aria-label={`Mở liên kết ${doc.name ?? ""}`}
+            title="Open link"
+            aria-label={`Open link ${doc.name ?? ""}`}
           >
             <span className="material-symbols-outlined">open_in_new</span>
           </a>
@@ -96,8 +96,8 @@ export function DocumentRow({
           <button
             type="button"
             className="doc-icon-btn"
-            title="Tải về"
-            aria-label={`Tải về ${doc.name ?? ""}`}
+            title="Download"
+            aria-label={`Download ${doc.name ?? ""}`}
             disabled={busy}
             onClick={() => onDownload(doc)}
           >
@@ -110,8 +110,8 @@ export function DocumentRow({
         <button
           type="button"
           className="doc-icon-btn"
-          title="Đổi tên / tag"
-          aria-label={`Đổi tên hoặc tag ${doc.name ?? ""}`}
+          title="Rename or re-tag"
+          aria-label={`Rename or re-tag ${doc.name ?? ""}`}
           onClick={() => onEdit(doc)}
         >
           <span className="material-symbols-outlined">edit</span>
@@ -120,8 +120,8 @@ export function DocumentRow({
         <button
           type="button"
           className="doc-icon-btn doc-icon-btn--danger"
-          title="Xoá"
-          aria-label={`Xoá ${doc.name ?? ""}`}
+          title="Delete"
+          aria-label={`Delete ${doc.name ?? ""}`}
           onClick={() => onDelete(doc)}
         >
           <span className="material-symbols-outlined">delete</span>
@@ -156,16 +156,16 @@ export function AddDocumentModal({
   /** URL hợp lệ? BE chỉ nhận http/https và tối đa 2000 ký tự. */
   const linkError = useMemo(() => {
     const raw = linkUrl.trim();
-    if (!raw) return "Vui lòng nhập đường dẫn.";
-    if (raw.length > 2000) return "Đường dẫn quá dài (tối đa 2000 ký tự).";
+    if (!raw) return "Please enter an address.";
+    if (raw.length > 2000) return "The address is too long (2000 characters max).";
     let parsed: URL;
     try {
       parsed = new URL(raw);
     } catch {
-      return "Đường dẫn không hợp lệ.";
+      return "The address is not valid.";
     }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return "Đường dẫn phải bắt đầu bằng http:// hoặc https://.";
+      return "The address must start with http:// or https://.";
     }
     return null;
   }, [linkUrl]);
@@ -177,18 +177,18 @@ export function AddDocumentModal({
 
     if (mode === "File") {
       if (!file) {
-        setError("Vui lòng chọn một file để tải lên.");
+        setError("Please choose a file to upload.");
         return;
       }
       if (fileTooBig) {
-        setError("File vượt quá giới hạn 20 MB. Vui lòng chọn file nhỏ hơn.");
+        setError("The file exceeds the 20 MB limit. Please choose a smaller file.");
         return;
       }
       setSubmitting(true);
       const res = await uploadProjectDocument(projectId, file, { name, tag });
       setSubmitting(false);
       if (!res.ok) {
-        setError(res.error ?? "Không tải được file lên.");
+        setError(res.error ?? "Could not upload the file.");
         return;
       }
       onCreated(res.data);
@@ -208,7 +208,7 @@ export function AddDocumentModal({
     });
     setSubmitting(false);
     if (!res.ok) {
-      setError(res.error ?? "Không thêm được liên kết.");
+      setError(res.error ?? "Could not add the link.");
       return;
     }
     onCreated(res.data);
@@ -244,7 +244,7 @@ export function AddDocumentModal({
         </div>
 
         <form className="doc-form" onSubmit={handleSubmit}>
-          <div className="doc-mode" role="tablist" aria-label="Loại tài liệu">
+          <div className="doc-mode" role="tablist" aria-label="Document type">
             <button
               type="button"
               role="tab"
@@ -255,7 +255,7 @@ export function AddDocumentModal({
               onClick={() => setMode("File")}
             >
               <span className="material-symbols-outlined">upload_file</span>
-              Tải file lên
+              Upload file
             </button>
             <button
               type="button"
@@ -267,7 +267,7 @@ export function AddDocumentModal({
               onClick={() => setMode("Link")}
             >
               <span className="material-symbols-outlined">link</span>
-              Thêm liên kết
+              Add link
             </button>
           </div>
 
@@ -296,11 +296,12 @@ export function AddDocumentModal({
                   }
                 >
                   {file.name} · {formatBytes(file.size)}
-                  {fileTooBig && " — vượt quá giới hạn 20 MB"}
+                  {fileTooBig && " — exceeds the 20 MB limit"}
                 </p>
               )}
               <p className="doc-hint">
-                Tối đa 20 MB mỗi file. Bỏ trống tên thì dùng tên file gốc.
+                Up to 20 MB per file. Leave the name empty to use the original
+                file name.
               </p>
             </div>
           ) : (
@@ -322,21 +323,21 @@ export function AddDocumentModal({
                 autoFocus
               />
               <p className="doc-hint">
-                Chỉ nhận đường dẫn http:// hoặc https:// (Google Drive, Figma,
-                Notion…).
+                Only http:// and https:// addresses are accepted (Google Drive,
+                Figma, Notion…).
               </p>
             </div>
           )}
 
           <div className="doc-field">
             <label className="doc-label" htmlFor="doc-name">
-              Tên hiển thị
+              Display name
             </label>
             <input
               id="doc-name"
               type="text"
               className="doc-input"
-              placeholder={mode === "File" ? "VD: Hop dong.pdf" : "VD: Brief Figma"}
+              placeholder={mode === "File" ? "e.g. Contract.pdf" : "e.g. Figma brief"}
               value={name}
               maxLength={255}
               onChange={(e) => {
@@ -347,8 +348,9 @@ export function AddDocumentModal({
             />
             {mode === "Link" && (
               <p className="doc-hint">
-                Nên luôn đặt tên — nếu bỏ trống, BE lấy phần cuối của URL và
-                URL kết thúc bằng &quot;/&quot; sẽ bị lỗi.
+                Always give it a name — if you leave it empty, the server takes
+                the last part of the URL, and a URL ending with &quot;/&quot;
+                will fail.
               </p>
             )}
           </div>
@@ -428,7 +430,8 @@ export function EditDocumentModal({
   onClose: () => void;
   onSaved: (doc: ProjectDocumentDto) => void;
 }) {
-  const isLink = doc.sourceType === "Link";  const [name, setName] = useState(doc.name ?? "");
+  const isLink = doc.sourceType === "Link";
+  const [name, setName] = useState(doc.name ?? "");
   const [tag, setTag] = useState<DocumentTag>(
     (doc.tag ?? "Other") as DocumentTag,
   );
@@ -439,15 +442,15 @@ export function EditDocumentModal({
   const linkError = useMemo(() => {
     if (!isLink) return null;
     const raw = linkUrl.trim();
-    if (!raw) return "Đường dẫn không được để trống.";
-    if (raw.length > 2000) return "Đường dẫn quá dài (tối đa 2000 ký tự).";
+    if (!raw) return "The address cannot be empty.";
+    if (raw.length > 2000) return "The address is too long (2000 characters max).";
     try {
       const parsed = new URL(raw);
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-        return "Đường dẫn phải bắt đầu bằng http:// hoặc https://.";
+        return "The address must start with http:// or https://.";
       }
     } catch {
-      return "Đường dẫn không hợp lệ.";
+      return "The address is not valid.";
     }
     return null;
   }, [isLink, linkUrl]);
@@ -475,7 +478,7 @@ export function EditDocumentModal({
     const res = await updateProjectDocument(doc.id, body);
     setSubmitting(false);
     if (!res.ok) {
-      setError(res.error ?? "Không lưu được tài liệu.");
+      setError(res.error ?? "Could not save the document.");
       return;
     }
     onSaved(res.data);
@@ -513,7 +516,7 @@ export function EditDocumentModal({
         <form className="doc-form" onSubmit={handleSubmit}>
           <div className="doc-field">
             <label className="doc-label" htmlFor="doc-edit-name">
-              Tên hiển thị
+              Display name
             </label>
             <input
               id="doc-edit-name"
@@ -530,8 +533,8 @@ export function EditDocumentModal({
             />
             {!isLink && (
               <p className="doc-hint">
-                Đuôi file được giữ lại kể cả khi bạn không gõ — để file tải
-                về vẫn mở được.
+                The file extension is kept even if you don't type it, so the
+                downloaded file still opens.
               </p>
             )}
           </div>
@@ -577,7 +580,8 @@ export function EditDocumentModal({
           {!isLink && (
             <p className="doc-hint doc-hint--info">
               <span className="material-symbols-outlined">info</span>
-              Không thể thay nội dung file — muốn đổi file thì xoá rồi tải lại.
+              The content of a file cannot be replaced — delete it and upload
+              it again to change it.
             </p>
           )}
 
@@ -645,7 +649,7 @@ export function DeleteDocumentModal({
     const res = await deleteProjectDocument(doc.id);
     setDeleting(false);
     if (!res.ok) {
-      setError(res.error ?? "Không xoá được tài liệu.");
+      setError(res.error ?? "Could not delete the document.");
       return;
     }
     onDeleted(doc.id);

@@ -25,21 +25,21 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang quản lý gói đăng ký.
+ * Subscription plan management page.
  *
  * API: GET/POST /api/subscription-plans, PUT/DELETE /api/subscription-plans/{id}
  *
- * Luật quan trọng (ADMIN_FE.md mục 2):
- *  - Sửa / tắt / xoá gói → BẮT BUỘC lý do (header X-Admin-Reason).
- *  - Gói Miễn phí: không tắt được, không đổi giá khác 0, không xoá được.
- *    Vẫn sửa được tên và hạn mức.
- *  - Gói đã có người dùng/giao dịch → không xoá được (400), hãy tắt.
- *  - Tạo gói: lý do tùy chọn.
+ * Important rules (ADMIN_FE.md section 2):
+ *  - Edit / disable / delete a plan → reason REQUIRED (X-Admin-Reason header).
+ *  - Free plan: cannot be disabled, cannot be repriced to anything but 0, cannot be deleted.
+ *    Its name and limits can still be edited.
+ *  - A plan with users/transactions cannot be deleted (400) — disable it instead.
+ *  - Create a plan: reason optional.
  */
 
-const VND = new Intl.NumberFormat("vi-VN");
+const VND = new Intl.NumberFormat("en-US");
 
-/** Tên gói miễn phí — BE tự nhận diện, FE chỉ hiển thị cảnh báo. */
+/** Free plan names — detected by the backend, the frontend only shows a warning. */
 const FREE_PLAN_NAMES = ["miễn phí", "free", "mien phi"];
 
 function isFreePlan(plan: Pick<SubscriptionPlanDto, "name">): boolean {
@@ -48,7 +48,7 @@ function isFreePlan(plan: Pick<SubscriptionPlanDto, "name">): boolean {
 }
 
 function formatVnd(value: number): string {
-  return `${VND.format(value)} đ`;
+  return `${VND.format(value)} VND`;
 }
 
 interface PlanFormState {
@@ -128,15 +128,17 @@ function buildPayload(form: PlanFormState): SubscriptionPlanRequestDto | null {
 export function AdminPlans() {
   const [toast, setToast] = useState<AdminToastState>(EMPTY_TOAST);
 
-  // --- Form tạo/sửa ---
+  // --- Create/edit form ---
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<SubscriptionPlanDto | null>(null);
   const [form, setForm] = useState<PlanFormState>(EMPTY_FORM);
   const [formReason, setFormReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  /** Lỗi riêng của ô "Operation reason" (để user biết cần sửa ô nào). */
+  const [formReasonError, setFormReasonError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // --- Xoá ---
+  // --- Delete ---
   const [deleteTarget, setDeleteTarget] = useState<SubscriptionPlanDto | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -148,7 +150,7 @@ export function AdminPlans() {
       const res = await listSubscriptionPlans();
       return {
         ok: res.ok,
-        error: res.error ?? "Không tải được danh sách gói.",
+        error: res.error ?? "Could not load the plan list.",
         data: res.ok ? (res.data ?? []) : [],
       };
     },
@@ -176,6 +178,7 @@ export function AdminPlans() {
     setForm(EMPTY_FORM);
     setFormReason("");
     setFormError(null);
+    setFormReasonError(null);
     setFormOpen(true);
   }
 
@@ -184,17 +187,18 @@ export function AdminPlans() {
     setForm(planToForm(plan));
     setFormReason("");
     setFormError(null);
+    setFormReasonError(null);
     setFormOpen(true);
   }
 
-  /** Gói miễn phí không được tắt / đổi giá khác 0. */
+  /** The Free plan cannot be disabled or repriced to anything but 0. */
   function validateFreePlan(plan: Pick<SubscriptionPlanDto, "name">, next: SubscriptionPlanRequestDto) {
     if (!isFreePlan(plan)) return null;
     if (!next.isActive) {
-      return "Gói Miễn phí không thể tắt. Hãy dùng gói khác cho người dùng mới.";
+      return "The Free plan cannot be disabled. Use another plan for new users.";
     }
     if (next.price !== 0) {
-      return "Gói Miễn phí không thể đổi giá khác 0.";
+      return "The Free plan cannot have a price other than 0.";
     }
     return null;
   }
@@ -205,7 +209,7 @@ export function AdminPlans() {
     const payload = buildPayload(form);
     if (!payload) {
       setFormError(
-        "Kiểm tra lại: tên gói bắt buộc, giá không âm, thời hạn > 0, hạn mức > 0.",
+        "Check again: plan name is required, price must not be negative, duration > 0, limits > 0.",
       );
       return;
     }
@@ -217,13 +221,16 @@ export function AdminPlans() {
         return;
       }
       if (!formReason.trim()) {
-        setFormError("Sửa gói bắt buộc phải có lý do (gửi kèm header X-Admin-Reason).");
+        setFormReasonError(
+          "Please explain why you are making this change.",
+        );
         return;
       }
     }
 
     setSaving(true);
     setFormError(null);
+    setFormReasonError(null);
 
     const res = editing
       ? await updateSubscriptionPlan(editing.id, payload, formReason.trim())
@@ -231,7 +238,7 @@ export function AdminPlans() {
     setSaving(false);
 
     if (!res.ok) {
-      setFormError(res.error ?? "Không lưu được gói.");
+      setFormError(res.error ?? "Could not save the plan.");
       return;
     }
 
@@ -240,8 +247,8 @@ export function AdminPlans() {
       visible: true,
       tone: "success",
       message: editing
-        ? `Đã cập nhật gói ${payload.name}.`
-        : `Đã tạo gói ${payload.name}.`,
+        ? `Updated plan ${payload.name}.`
+        : `Created plan ${payload.name}.`,
     });
     reload();
   }
@@ -260,7 +267,7 @@ export function AdminPlans() {
         tone: "error",
         message:
           res.error ??
-          "Không xoá được gói. Nếu gói đã có người dùng hoặc giao dịch, hãy tắt gói thay vì xoá.",
+          "Could not delete the plan. If it already has users or transactions, disable it instead of deleting it.",
       });
       return;
     }
@@ -270,12 +277,12 @@ export function AdminPlans() {
     setToast({
       visible: true,
       tone: "success",
-      message: `Đã xoá gói ${deleteTarget.name}.`,
+      message: `Deleted plan ${deleteTarget.name}.`,
     });
     reload();
   }
 
-  /** Tắt/mở gói nhanh — vẫn là thao tác ghi nên cần lý do. */
+  /** Quick enable/disable a plan — still a write operation, so a reason is needed. */
   async function handleToggleActive(plan: SubscriptionPlanDto, reason: string) {
     const payload: SubscriptionPlanRequestDto = {
       name: plan.name,
@@ -298,7 +305,7 @@ export function AdminPlans() {
       setToast({
         visible: true,
         tone: "error",
-        message: res.error ?? "Không cập nhật được trạng thái gói.",
+        message: res.error ?? "Could not update the plan status.",
       });
       return;
     }
@@ -307,8 +314,8 @@ export function AdminPlans() {
       visible: true,
       tone: "success",
       message: plan.isActive
-        ? `Đã tắt gói ${plan.name}.`
-        : `Đã mở bán gói ${plan.name}.`,
+        ? `Disabled plan ${plan.name}.`
+        : `Enabled plan ${plan.name}.`,
     });
     reload();
   }
@@ -317,11 +324,11 @@ export function AdminPlans() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">DANH MỤC SẢN PHẨM</span>
-          <h1 className="adm-page-title">Gói đăng ký</h1>
+          <span className="adm-eyebrow">PRODUCT CATALOG</span>
+          <h1 className="adm-page-title">Subscription plans</h1>
           <p className="adm-page-sub">
-            Admin thấy toàn bộ gói, kể cả gói đã tắt. Thay đổi hạn mức có hiệu lực
-            ngay với mọi người đang dùng gói đó.
+            Admins see every plan, including disabled ones. Limit changes take effect
+            immediately for everyone on that plan.
           </p>
         </div>
         <div className="adm-page-head__actions">
@@ -329,58 +336,58 @@ export function AdminPlans() {
             <span className="material-symbols-outlined" aria-hidden="true">
               add
             </span>
-            Tạo gói
+            Create plan
           </button>
         </div>
       </div>
 
-      <section className="adm-kpi-grid adm-kpi-grid--4" aria-label="Tổng quan gói">
+      <section className="adm-kpi-grid adm-kpi-grid--4" aria-label="Plan overview">
         <article className="adm-kpi adm-kpi--accent">
-          <span className="adm-kpi__label">Gói đang bán</span>
+          <span className="adm-kpi__label">Plans on sale</span>
           <strong className="adm-kpi__value adm-mono">{stats.active.length}</strong>
-          <span className="adm-kpi__foot">Hiển thị cho người dùng</span>
+          <span className="adm-kpi__foot">Visible to users</span>
         </article>
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Gói đã tắt</span>
+          <span className="adm-kpi__label">Disabled plans</span>
           <strong className="adm-kpi__value adm-mono">{stats.inactive.length}</strong>
-          <span className="adm-kpi__foot">Chỉ Admin nhìn thấy</span>
+          <span className="adm-kpi__foot">Visible to admins only</span>
         </article>
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Giá trung bình</span>
+          <span className="adm-kpi__label">Average price</span>
           <strong className="adm-kpi__value adm-mono adm-kpi__value--sm">
             {formatVnd(stats.avg)}
           </strong>
-          <span className="adm-kpi__foot">Của các gói đang bán</span>
+          <span className="adm-kpi__foot">Across the plans on sale</span>
         </article>
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Gói Miễn phí</span>
+          <span className="adm-kpi__label">Free plan</span>
           <strong className="adm-kpi__value adm-mono">{stats.free.length}</strong>
-          <span className="adm-kpi__foot">Không tắt / không đổi giá</span>
+          <span className="adm-kpi__foot">Cannot be disabled or repriced</span>
         </article>
       </section>
 
       <section className="adm-card">
         <header className="adm-card__head">
           <div>
-            <span className="adm-eyebrow">TẤT CẢ GÓI</span>
+            <span className="adm-eyebrow">ALL PLANS</span>
             <h2 className="adm-card__title">
-              {loading ? "Đang tải…" : `${planList.length} gói`}
+              {loading ? "Loading…" : `${planList.length} plan`}
             </h2>
           </div>
         </header>
 
         {loading ? (
-          <AdminLoading label="Đang tải gói đăng ký…" />
+          <AdminLoading label="Loading subscription plans…" />
         ) : error ? (
           <AdminErrorState message={error} onRetry={reload} />
         ) : planList.length === 0 ? (
           <AdminEmptyState
             icon="workspace_premium"
-            title="Chưa có gói đăng ký nào"
-            hint="Tạo gói đầu tiên để người dùng có thể nâng cấp."
+            title="No subscription plans yet"
+            hint="Create the first plan so users can upgrade."
             action={
               <button type="button" className="adm-btn adm-btn--primary" onClick={openCreate}>
-                Tạo gói
+                Create plan
               </button>
             }
           />
@@ -398,11 +405,11 @@ export function AdminPlans() {
                       <h3 className="adm-plan__name">{plan.name}</h3>
                       <span className="adm-plan__price adm-mono">
                         {formatVnd(plan.price)}
-                        <span className="adm-plan__duration"> / {plan.durationDays} ngày</span>
+                        <span className="adm-plan__duration"> / {plan.durationDays} days</span>
                       </span>
                     </div>
                     <AdminPill tone={plan.isActive ? "success" : "neutral"}>
-                      {plan.isActive ? "Đang bán" : "Đã tắt"}
+                      {plan.isActive ? "On sale" : "Disabled"}
                     </AdminPill>
                   </header>
 
@@ -411,21 +418,21 @@ export function AdminPlans() {
                       <span className="material-symbols-outlined" aria-hidden="true">
                         folder_open
                       </span>
-                      Dự án:{" "}
+                      Projects:{" "}
                       <strong className="adm-mono">{plan.projectLimit ?? "∞"}</strong>
                     </li>
                     <li>
                       <span className="material-symbols-outlined" aria-hidden="true">
                         neurology
                       </span>
-                      Lượt AI:{" "}
+                      AI calls:{" "}
                       <strong className="adm-mono">{plan.aiCallLimit ?? "∞"}</strong>
                     </li>
                     <li>
                       <span className="material-symbols-outlined" aria-hidden="true">
                         database
                       </span>
-                      Dung lượng:{" "}
+                      Storage:{" "}
                       <strong className="adm-mono">
                         {plan.storageLimitMb === null
                           ? "∞"
@@ -436,8 +443,8 @@ export function AdminPlans() {
 
                   {free && (
                     <p className="adm-plan__note">
-                      Gói mặc định cho người đăng ký mới và người dùng gói trả phí hết
-                      hạn. Không thể tắt, đổi giá hoặc xoá.
+                      The default plan for new sign-ups and expired paying users.
+                      It cannot be disabled, repriced or deleted.
                     </p>
                   )}
 
@@ -450,26 +457,26 @@ export function AdminPlans() {
                       <span className="material-symbols-outlined" aria-hidden="true">
                         edit
                       </span>
-                      Sửa
+                      Edit
                     </button>
                     <button
                       type="button"
                       className="adm-btn adm-btn--outline adm-btn--sm"
                       onClick={() => {
                         const reason = window.prompt(
-                          `Lý do ${plan.isActive ? "tắt" : "mở bán"} gói "${plan.name}" (bắt buộc):`,
+                          `Reason to ${plan.isActive ? "disable" : "enable"} the plan "${plan.name}" (required):`,
                         );
                         if (reason && reason.trim()) {
                           void handleToggleActive(plan, reason.trim());
                         }
                       }}
                       disabled={free}
-                      title={free ? "Gói Miễn phí không thể tắt" : undefined}
+                      title={free ? "The Free plan cannot be disabled" : undefined}
                     >
                       <span className="material-symbols-outlined" aria-hidden="true">
                         {plan.isActive ? "toggle_off" : "toggle_on"}
                       </span>
-                      {plan.isActive ? "Tắt" : "Mở bán"}
+                      {plan.isActive ? "Disable" : "Enable"}
                     </button>
                     <button
                       type="button"
@@ -479,12 +486,12 @@ export function AdminPlans() {
                         setDeleteReason("");
                       }}
                       disabled={free}
-                      title={free ? "Gói Miễn phí không thể xoá" : undefined}
+                      title={free ? "The Free plan cannot be deleted" : undefined}
                     >
                       <span className="material-symbols-outlined" aria-hidden="true">
                         delete
                       </span>
-                      Xoá
+                      Delete
                     </button>
                   </footer>
                 </article>
@@ -494,12 +501,12 @@ export function AdminPlans() {
         )}
       </section>
 
-      {/* ============ Form tạo/sửa ============ */}
+      {/* ============ Create/edit form ============ */}
       <AdminModal
         open={formOpen}
         wide
-        eyebrow={editing ? "CẬP NHẬT GÓI" : "TẠO GÓI MỚI"}
-        title={editing ? `Sửa gói ${editing.name}` : "Tạo gói đăng ký"}
+        eyebrow={editing ? "UPDATE PLAN" : "NEW PLAN"}
+        title={editing ? `Edit plan ${editing.name}` : "Create subscription plan"}
         onClose={saving ? () => undefined : () => setFormOpen(false)}
         footer={
           <>
@@ -509,7 +516,7 @@ export function AdminPlans() {
               onClick={() => setFormOpen(false)}
               disabled={saving}
             >
-              Huỷ
+              Cancel
             </button>
             <button
               type="button"
@@ -522,7 +529,7 @@ export function AdminPlans() {
                   progress_activity
                 </span>
               )}
-              {editing ? "Lưu thay đổi" : "Tạo gói"}
+              {editing ? "Save changes" : "Create plan"}
             </button>
           </>
         }
@@ -530,7 +537,7 @@ export function AdminPlans() {
         <div className="adm-form adm-form--grid">
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-name">
-              Tên gói <span className="adm-req">*bắt buộc*</span>
+              Plan name <span className="adm-req">*required*</span>
             </label>
             <input
               id="adm-plan-name"
@@ -539,14 +546,14 @@ export function AdminPlans() {
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               maxLength={50}
-              placeholder="Gói Pro"
+              placeholder="Pro plan"
             />
-            <span className="adm-field__hint">Tối đa 50 ký tự, không phân biệt hoa thường.</span>
+            <span className="adm-field__hint">Max 50 characters, case-insensitive.</span>
           </div>
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-price">
-              Giá (đồng) <span className="adm-req">*bắt buộc*</span>
+              Price (VND) <span className="adm-req">*required*</span>
             </label>
             <input
               id="adm-plan-price"
@@ -562,7 +569,7 @@ export function AdminPlans() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-duration">
-              Thời hạn (ngày) <span className="adm-req">*bắt buộc*</span>
+              Duration (days) <span className="adm-req">*required*</span>
             </label>
             <input
               id="adm-plan-duration"
@@ -576,7 +583,7 @@ export function AdminPlans() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-ai">
-              Hạn mức lượt AI
+              AI call limit
             </label>
             <input
               id="adm-plan-ai"
@@ -585,13 +592,13 @@ export function AdminPlans() {
               className="adm-input adm-mono"
               value={form.aiCallLimit}
               onChange={(e) => setForm({ ...form, aiCallLimit: e.target.value })}
-              placeholder="Để trống = không giới hạn"
+              placeholder="Leave blank = unlimited"
             />
           </div>
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-storage">
-              Dung lượng (MB)
+              Storage (MB)
             </label>
             <input
               id="adm-plan-storage"
@@ -600,13 +607,13 @@ export function AdminPlans() {
               className="adm-input adm-mono"
               value={form.storageLimitMb}
               onChange={(e) => setForm({ ...form, storageLimitMb: e.target.value })}
-              placeholder="Để trống = không giới hạn"
+              placeholder="Leave blank = unlimited"
             />
           </div>
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-plan-projects">
-              Số dự án tối đa
+              Max projects
             </label>
             <input
               id="adm-plan-projects"
@@ -615,7 +622,7 @@ export function AdminPlans() {
               className="adm-input adm-mono"
               value={form.projectLimit}
               onChange={(e) => setForm({ ...form, projectLimit: e.target.value })}
-              placeholder="Để trống = không giới hạn"
+              placeholder="Leave blank = unlimited"
             />
           </div>
 
@@ -625,16 +632,20 @@ export function AdminPlans() {
               checked={form.isActive}
               onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
             />
-            <span>Gói đang bán (hiển thị cho người dùng)</span>
+            <span>Plan on sale (visible to users)</span>
           </label>
 
           {editing && (
             <div className="adm-field--full">
               <AdminReasonField
                 value={formReason}
-                onChange={setFormReason}
+                onChange={(v) => {
+                  setFormReason(v);
+                  if (formReasonError) setFormReasonError(null);
+                }}
                 id="adm-plan-reason"
-                placeholder="Ví dụ: Cập nhật giá gói Pro theo bảng giá mới"
+                error={formReasonError ?? undefined}
+                placeholder="Example: Update the Pro plan price per the new price sheet"
               />
             </div>
           )}
@@ -648,25 +659,26 @@ export function AdminPlans() {
         </div>
       </AdminModal>
 
-      {/* ============ Xoá gói ============ */}
+      {/* ============ Delete plan ============ */}
       <AdminConfirmDialog
         open={deleteTarget !== null}
-        eyebrow="HÀNH ĐỘNG KHÔNG THỂ HOÀN TÁC"
-        title="Xoá gói đăng ký"
+        eyebrow="IRREVERSIBLE ACTION"
+        title="Delete subscription plan"
         danger
         busy={deleteBusy}
-        confirmLabel="Xoá gói"
+        confirmLabel="Delete plan"
         reasonRequired
         reason={deleteReason}
         onReasonChange={setDeleteReason}
         message={
           <>
             <p>
-              Xoá gói <strong>{deleteTarget?.name}</strong>?
+              Delete plan <strong>{deleteTarget?.name}</strong>?
             </p>
             <p className="adm-confirm__note">
-              Nếu gói đã có người dùng hoặc giao dịch, BE sẽ từ chối (400). Hãy tắt
-              gói (<code>isActive = false</code>) thay vì xoá.
+              If the plan already has users or transactions, the backend will reject it
+              (400). Disable the plan (<code>isActive = false</code>) instead of
+              deleting it.
             </p>
           </>
         }

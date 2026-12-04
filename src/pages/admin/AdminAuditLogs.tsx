@@ -16,18 +16,18 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang nhật ký thao tác Admin.
+ * Admin audit log page.
  *
  * API: GET /api/admin/audit-logs?adminId=&targetType=&targetId=&action=&from=&to=&page=&pageSize=
- *  - Mới nhất trước.
- *  - `action` có dạng `<Bảng>.<Create|Update|Delete>`, riêng status-resync là `StatusResync.Run`.
- *  - `oldValue`/`newValue` là JSON string.
- *  - Nhật ký chỉ đọc — không có API sửa/xoá.
+ *  - Newest first.
+ *  - `action` looks like `<Table>.<Create|Update|Delete>`; status-resync uses `StatusResync.Run`.
+ *  - `oldValue`/`newValue` are JSON strings.
+ *  - The audit log is read-only — there is no edit/delete API.
  */
 
 const PAGE_SIZE = 20;
 
-/** Các loại target thường gặp — dùng cho dropdown lọc. */
+/** Common target types — used for the filter dropdown. */
 const TARGET_TYPES = [
   "SubscriptionPlan",
   "User",
@@ -42,7 +42,7 @@ function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("vi-VN", {
+  return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -52,7 +52,7 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
-/** Tách `SubscriptionPlan.Update` → table + action. */
+/** Split `SubscriptionPlan.Update` → table + action. */
 function splitAction(action: string): { table: string; action: string } {
   const idx = action.lastIndexOf(".");
   if (idx <= 0) return { table: action, action: "" };
@@ -67,13 +67,13 @@ function actionTone(action: string): "success" | "danger" | "accent" | "neutral"
 }
 
 const ACTION_LABEL: Record<string, string> = {
-  Create: "Tạo",
-  Update: "Sửa",
-  Delete: "Xoá",
-  Run: "Chạy",
+  Create: "Create",
+  Update: "Edit",
+  Delete: "Delete",
+  Run: "Run",
 };
 
-/** Định dạng JSON cho đọc: thử parse, nếu là JSON thì pretty-print. */
+/** Format JSON for reading: try to parse, pretty-print when valid. */
 function formatJson(raw: string | null): string {
   if (!raw) return "";
   try {
@@ -111,7 +111,7 @@ export function AdminAuditLogs() {
       });
       return {
         ok: res.ok,
-        error: res.error ?? "Không tải được nhật ký thao tác.",
+        error: res.error ?? "Could not load the audit log.",
         data: res.ok ? res.data : null,
       };
     },
@@ -133,21 +133,21 @@ export function AdminAuditLogs() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">TRUY VẤT</span>
-          <h1 className="adm-page-title">Nhật ký thao tác</h1>
+          <span className="adm-eyebrow">QUERY</span>
+          <h1 className="adm-page-title">Audit log</h1>
           <p className="adm-page-sub">
-            Mọi thay đổi do Admin thực hiện đều được ghi lại: giá trị cũ, giá trị
-            mới, ai làm, lúc nào và lý do. Nhật ký chỉ đọc.
+            Every change made by an Admin is recorded: the old value, the new
+            value, who did it, when and why. The audit log is read-only.
           </p>
         </div>
       </div>
 
-      {/* ============ Bộ lọc ============ */}
+      {/* ============ Filters ============ */}
       <section className="adm-card adm-card--filter">
         <div className="adm-filter adm-filter--wrap">
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-log-target">
-              Loại đối tượng
+              Target type
             </label>
             <select
               id="adm-log-target"
@@ -158,7 +158,7 @@ export function AdminAuditLogs() {
                 setPage(1);
               }}
             >
-              <option value="">Tất cả</option>
+              <option value="">All</option>
               {TARGET_TYPES.map((t) => (
                 <option key={t} value={t}>
                   {t}
@@ -169,7 +169,7 @@ export function AdminAuditLogs() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-log-action">
-              Hành động
+              Action
             </label>
             <select
               id="adm-log-action"
@@ -180,7 +180,7 @@ export function AdminAuditLogs() {
                 setPage(1);
               }}
             >
-              <option value="">Tất cả</option>
+              <option value="">All</option>
               <option value="Create">Create</option>
               <option value="Update">Update</option>
               <option value="Delete">Delete</option>
@@ -190,7 +190,7 @@ export function AdminAuditLogs() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-log-from">
-              Từ ngày
+              From date
             </label>
             <input
               id="adm-log-from"
@@ -206,7 +206,7 @@ export function AdminAuditLogs() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-log-to">
-              Đến ngày
+              To date
             </label>
             <input
               id="adm-log-to"
@@ -222,32 +222,32 @@ export function AdminAuditLogs() {
 
           <div className="adm-filter__actions">
             <button type="button" className="adm-btn adm-btn--outline" onClick={resetFilters}>
-              Đặt lại
+              Reset
             </button>
           </div>
         </div>
       </section>
 
-      {/* ============ Bảng ============ */}
+      {/* ============ Table ============ */}
       <section className="adm-card">
         <header className="adm-card__head">
           <div>
-            <span className="adm-eyebrow">LỊCH SỬ</span>
+            <span className="adm-eyebrow">HISTORY</span>
             <h2 className="adm-card__title">
-              {loading ? "Đang tải…" : `${totalCount} bản ghi`}
+              {loading ? "Loading…" : `${totalCount} records`}
             </h2>
           </div>
         </header>
 
         {loading ? (
-          <AdminLoading label="Đang tải nhật ký…" />
+          <AdminLoading label="Loading activity log…" />
         ) : error ? (
           <AdminErrorState message={error} onRetry={reload} />
         ) : items.length === 0 ? (
           <AdminEmptyState
             icon="history"
-            title="Không có bản ghi nào"
-            hint="Nhật ký chỉ ghi thay đổi, không ghi lần đăng nhập hay lần đọc dữ liệu."
+            title="No records found"
+            hint="The audit log only records changes, not sign-ins or data reads."
           />
         ) : (
           <>
@@ -255,12 +255,12 @@ export function AdminAuditLogs() {
               <table className="adm-table">
                 <thead>
                   <tr>
-                    <th scope="col">Thời điểm</th>
+                    <th scope="col">Timestamp</th>
                     <th scope="col">Admin</th>
-                    <th scope="col">Hành động</th>
-                    <th scope="col">Đối tượng</th>
-                    <th scope="col">Lý do</th>
-                    <th scope="col" className="adm-table__actions">Chi tiết</th>
+                    <th scope="col">Action</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Reason</th>
+                    <th scope="col" className="adm-table__actions">Details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -316,19 +316,19 @@ export function AdminAuditLogs() {
         )}
       </section>
 
-      {/* ============ Chi tiết bản ghi ============ */}
+      {/* ============ Record details ============ */}
       <AdminModal
         open={detail !== null}
         wide
-        eyebrow="CHI TIẾT NHẬT KÝ"
-        title={detail?.action ?? "Nhật ký"}
+        eyebrow="AUDIT LOG DETAIL"
+        title={detail?.action ?? "Audit log"}
         onClose={() => setDetail(null)}
       >
         {detail && (
           <div className="adm-detail">
             <div className="adm-detail__grid">
               <div className="adm-detail__item">
-                <span className="adm-meta-row__label">Thời điểm</span>
+                <span className="adm-meta-row__label">Timestamp</span>
                 <strong className="adm-mono">{formatDateTime(detail.createdAt)}</strong>
               </div>
               <div className="adm-detail__item">
@@ -336,18 +336,18 @@ export function AdminAuditLogs() {
                 <strong>{detail.adminEmail}</strong>
               </div>
               <div className="adm-detail__item">
-                <span className="adm-meta-row__label">Loại đối tượng</span>
+                <span className="adm-meta-row__label">Target type</span>
                 <strong className="adm-mono">{detail.targetType}</strong>
               </div>
               <div className="adm-detail__item">
-                <span className="adm-meta-row__label">ID đối tượng</span>
+                <span className="adm-meta-row__label">Target ID</span>
                 <strong className="adm-mono adm-detail__id">{detail.targetId}</strong>
               </div>
             </div>
 
             {detail.reason && (
               <div className="adm-section">
-                <h3 className="adm-section__title">Lý do</h3>
+                <h3 className="adm-section__title">Reason</h3>
                 <p className="adm-reason-box">{detail.reason}</p>
               </div>
             )}
@@ -355,7 +355,7 @@ export function AdminAuditLogs() {
             {detail.oldValue && (
               <div className="adm-section">
                 <div className="adm-section__head">
-                  <h3 className="adm-section__title">Giá trị cũ</h3>
+                  <h3 className="adm-section__title">Old value</h3>
                   <button
                     type="button"
                     className="adm-btn adm-btn--ghost adm-btn--sm"
@@ -364,14 +364,14 @@ export function AdminAuditLogs() {
                       setToast({
                         visible: true,
                         tone: "info",
-                        message: "Đã sao chép giá trị cũ.",
+                        message: "Old value copied.",
                       });
                     }}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       content_copy
                     </span>
-                    {copied === "old" ? "Đã chép" : "Sao chép"}
+                    {copied === "old" ? "Copied" : "Copy"}
                   </button>
                 </div>
                 <pre className="adm-code">{formatJson(detail.oldValue)}</pre>
@@ -381,7 +381,7 @@ export function AdminAuditLogs() {
             {detail.newValue && (
               <div className="adm-section">
                 <div className="adm-section__head">
-                  <h3 className="adm-section__title">Giá trị mới</h3>
+                  <h3 className="adm-section__title">New value</h3>
                   <button
                     type="button"
                     className="adm-btn adm-btn--ghost adm-btn--sm"
@@ -390,14 +390,14 @@ export function AdminAuditLogs() {
                       setToast({
                         visible: true,
                         tone: "info",
-                        message: "Đã sao chép giá trị mới.",
+                        message: "New value copied.",
                       });
                     }}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       content_copy
                     </span>
-                    {copied === "new" ? "Đã chép" : "Sao chép"}
+                    {copied === "new" ? "Copied" : "Copy"}
                   </button>
                 </div>
                 <pre className="adm-code">{formatJson(detail.newValue)}</pre>
@@ -405,7 +405,7 @@ export function AdminAuditLogs() {
             )}
 
             {!detail.oldValue && !detail.newValue && (
-              <p className="adm-muted">Bản ghi này không có giá trị cũ/mới.</p>
+              <p className="adm-muted">This record has no old/new value.</p>
             )}
           </div>
         )}

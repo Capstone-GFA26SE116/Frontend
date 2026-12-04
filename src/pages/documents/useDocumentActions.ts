@@ -24,7 +24,7 @@ export function useDocumentActions(onChanged: () => void) {
       setDownloadError(null);
       const res = await downloadProjectDocument(doc.id, doc.name ?? "document");
       setBusyId(null);
-      if (!res.ok) setDownloadError(res.error ?? "Không tải được file.");
+      if (!res.ok) setDownloadError(res.error ?? "Could not download the file.");
     },
     [],
   );

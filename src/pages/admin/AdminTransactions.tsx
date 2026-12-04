@@ -13,16 +13,16 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang giao dịch & hoá đơn.
+ * Transactions & invoices page.
  *
  * API:
  *   GET /api/payment-transactions?status=&userId=&planId=&from=&to=&page=&pageSize=
  *   GET /api/invoices?userId=&from=&to=&search=&page=&pageSize=
  *
- * Tổng số dòng nằm ở header `X-Total-Count` khi có phân trang.
+ * The total row count is in the `X-Total-Count` header when paginated.
  */
 
-const VND = new Intl.NumberFormat("vi-VN");
+const VND = new Intl.NumberFormat("en-US");
 
 const TX_STATUSES = [
   "Pending",
@@ -35,14 +35,14 @@ const TX_STATUSES = [
 const PAGE_SIZE = 20;
 
 function formatVnd(value: number): string {
-  return `${VND.format(value)} đ`;
+  return `${VND.format(value)} VND`;
 }
 
 function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("vi-VN", {
+  return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -61,13 +61,13 @@ function statusTone(status: string): "success" | "danger" | "warn" | "neutral" {
 export function AdminTransactions() {
   const [tab, setTab] = useState<"transactions" | "invoices">("transactions");
 
-  // --- Bộ lọc giao dịch ---
+  // --- Filters transactions ---
   const [txStatus, setTxStatus] = useState("");
   const [txFrom, setTxFrom] = useState("");
   const [txTo, setTxTo] = useState("");
   const [txPage, setTxPage] = useState(1);
 
-  // --- Bộ lọc hoá đơn ---
+  // --- Invoice filters ---
   const [invSearch, setInvSearch] = useState("");
   const [invFrom, setInvFrom] = useState("");
   const [invTo, setInvTo] = useState("");
@@ -78,7 +78,7 @@ export function AdminTransactions() {
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   /**
-   * Giao dịch và hoá đơn dùng chung 1 vòng tải (setState sau `await`).
+   * Transactions and invoices share one load round (setState after `await`).
    */
   const { data, loading, error, reload } = useAdminLoad(
     async () => {
@@ -110,7 +110,7 @@ export function AdminTransactions() {
       return {
         ok: !allFailed,
         error: allFailed
-          ? (txRes.error ?? invRes.error ?? "Không tải được dữ liệu.")
+          ? (txRes.error ?? invRes.error ?? "Could not load the data.")
           : undefined,
         data: {
           transactions: txRes.ok ? (txRes.data ?? []) : [],
@@ -132,17 +132,17 @@ export function AdminTransactions() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">TÀI CHÍNH</span>
-          <h1 className="adm-page-title">Giao dịch & Hoá đơn</h1>
+          <span className="adm-eyebrow">FINANCE</span>
+          <h1 className="adm-page-title">Transactions & Invoices</h1>
           <p className="adm-page-sub">
-            Lọc theo trạng thái, người dùng, gói và khoảng thời gian. Tổng số dòng
-            đến từ header <code>X-Total-Count</code>.
+            Filter by status, user, plan and date range. The total row count
+            comes from the <code>X-Total-Count</code> header.
           </p>
         </div>
       </div>
 
       {/* ============ Tabs ============ */}
-      <div className="adm-tabs" role="tablist" aria-label="Loại dữ liệu">
+      <div className="adm-tabs" role="tablist" aria-label="Data type">
         <button
           type="button"
           role="tab"
@@ -153,7 +153,7 @@ export function AdminTransactions() {
           <span className="material-symbols-outlined" aria-hidden="true">
             receipt_long
           </span>
-          Giao dịch
+          Transactions
           <span className="adm-tab__count adm-mono">{txTotal}</span>
         </button>
         <button
@@ -166,18 +166,18 @@ export function AdminTransactions() {
           <span className="material-symbols-outlined" aria-hidden="true">
             description
           </span>
-          Hoá đơn
+          Invoices
           <span className="adm-tab__count adm-mono">{invTotal}</span>
         </button>
       </div>
 
-      {/* ============ Bộ lọc giao dịch ============ */}
+      {/* ============ Filters transactions ============ */}
       {tab === "transactions" && (
         <section className="adm-card adm-card--filter">
           <div className="adm-filter adm-filter--wrap">
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-tx-status">
-                Trạng thái
+                Status
               </label>
               <select
                 id="adm-tx-status"
@@ -188,7 +188,7 @@ export function AdminTransactions() {
                   setTxPage(1);
                 }}
               >
-                <option value="">Tất cả</option>
+                <option value="">All</option>
                 {TX_STATUSES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -199,7 +199,7 @@ export function AdminTransactions() {
 
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-tx-from">
-                Từ ngày
+                From date
               </label>
               <input
                 id="adm-tx-from"
@@ -215,7 +215,7 @@ export function AdminTransactions() {
 
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-tx-to">
-                Đến ngày
+                To date
               </label>
               <input
                 id="adm-tx-to"
@@ -240,20 +240,20 @@ export function AdminTransactions() {
                   setTxPage(1);
                 }}
               >
-                Đặt lại
+                Reset
               </button>
             </div>
           </div>
         </section>
       )}
 
-      {/* ============ Bộ lọc hoá đơn ============ */}
+      {/* ============ Invoice filters ============ */}
       {tab === "invoices" && (
         <section className="adm-card adm-card--filter">
           <div className="adm-filter adm-filter--wrap">
             <div className="adm-field adm-field--grow">
               <label className="adm-label" htmlFor="adm-inv-search">
-                Tìm kiếm
+                Search
               </label>
               <div className="adm-search">
                 <span className="material-symbols-outlined adm-search__icon" aria-hidden="true">
@@ -263,7 +263,7 @@ export function AdminTransactions() {
                   id="adm-inv-search"
                   type="search"
                   className="adm-input adm-search__input"
-                  placeholder="Số hoá đơn, tên gói, tên hoặc email thanh toán…"
+                  placeholder="Invoice number, plan name, payer name or email…"
                   value={invSearch}
                   onChange={(e) => setInvSearch(e.target.value)}
                 />
@@ -272,7 +272,7 @@ export function AdminTransactions() {
 
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-inv-from">
-                Từ ngày
+                From date
               </label>
               <input
                 id="adm-inv-from"
@@ -288,7 +288,7 @@ export function AdminTransactions() {
 
             <div className="adm-field">
               <label className="adm-label" htmlFor="adm-inv-to">
-                Đến ngày
+                To date
               </label>
               <input
                 id="adm-inv-to"
@@ -313,25 +313,25 @@ export function AdminTransactions() {
                   setInvPage(1);
                 }}
               >
-                Đặt lại
+                Reset
               </button>
             </div>
           </div>
         </section>
       )}
 
-      {/* ============ Bảng ============ */}
+      {/* ============ Table ============ */}
       <section className="adm-card">
         {loading ? (
-          <AdminLoading label="Đang tải dữ liệu…" />
+          <AdminLoading label="Loading data…" />
         ) : error ? (
           <AdminErrorState message={error} onRetry={reload} />
         ) : tab === "transactions" ? (
           transactions.length === 0 ? (
             <AdminEmptyState
               icon="receipt_long"
-              title="Không có giao dịch nào"
-              hint="Thử bỏ bộ lọc trạng thái hoặc mở rộng khoảng thời gian."
+              title="No transactions found"
+              hint="Try clearing the status filter or widening the date range."
             />
           ) : (
             <>
@@ -339,13 +339,13 @@ export function AdminTransactions() {
                 <table className="adm-table">
                   <thead>
                     <tr>
-                      <th scope="col">Mã đơn</th>
-                      <th scope="col">Cổng thanh toán</th>
-                      <th scope="col" className="adm-table__num">Số tiền</th>
-                      <th scope="col">Trạng thái</th>
-                      <th scope="col" className="adm-table__num">Ngày tạo</th>
-                      <th scope="col" className="adm-table__num">Ngày thanh toán</th>
-                      <th scope="col">Mã người dùng</th>
+                      <th scope="col">Order ID</th>
+                      <th scope="col">Payment gateway</th>
+                      <th scope="col" className="adm-table__num">Amount</th>
+                      <th scope="col">Status</th>
+                      <th scope="col" className="adm-table__num">Created</th>
+                      <th scope="col" className="adm-table__num">Paid at</th>
+                      <th scope="col">User ID</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -379,8 +379,8 @@ export function AdminTransactions() {
         ) : invoices.length === 0 ? (
           <AdminEmptyState
             icon="description"
-            title="Không có hoá đơn nào"
-            hint="Thử từ khoá khác hoặc mở rộng khoảng thời gian."
+            title="No invoices found"
+            hint="Try a different keyword or widen the date range."
           />
         ) : (
           <>
@@ -388,12 +388,12 @@ export function AdminTransactions() {
               <table className="adm-table">
                 <thead>
                   <tr>
-                    <th scope="col">Số hoá đơn</th>
-                    <th scope="col">Gói</th>
-                    <th scope="col" className="adm-table__num">Số tiền</th>
-                    <th scope="col">Người thanh toán</th>
-                    <th scope="col" className="adm-table__num">Kỳ hiệu lực</th>
-                    <th scope="col" className="adm-table__num">Ngày phát hành</th>
+                    <th scope="col">Invoice number</th>
+                    <th scope="col">Plan</th>
+                    <th scope="col" className="adm-table__num">Amount</th>
+                    <th scope="col">Payer</th>
+                    <th scope="col" className="adm-table__num">Valid period</th>
+                    <th scope="col" className="adm-table__num">Issued at</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -433,7 +433,7 @@ export function AdminTransactions() {
   );
 }
 
-/** Phân trang nhỏ (dùng chung cho 2 tab). */
+/** Small pagination (shared by the 2 tabs). */
 function Pagination({
   page,
   totalCount,
@@ -465,7 +465,7 @@ function Pagination({
           <span className="material-symbols-outlined" aria-hidden="true">
             chevron_left
           </span>
-          Trước
+          Previous
         </button>
         <span className="adm-pagination__page adm-mono">
           {page} / {totalPages}

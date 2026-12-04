@@ -53,7 +53,7 @@ import {
   type SubtaskDto,
   type TaskDto,
 } from "../../lib/api-client";
-import { validateNotPast } from "../../lib/date-validation";
+import { validateNotAfter, validateNotPast } from "../../lib/date-validation";
 import { validateEstimatedMinutes } from "../../lib/minutes-validation";
 import { useCenterToast } from "../../components/useCenterToast";
 import {
@@ -197,12 +197,12 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       const res = await getProjectChat(cid);
       setWaiting(false);
       if (!res.ok) {
-        setAiError(res.error ?? "Không tải được cuộc chat.");
+        setAiError(res.error ?? "Could not load the chat.");
         return;
       }
       const data: ProjectChatDto = res.data;
       if (initialProjectId && data.project_id !== initialProjectId) {
-        toast.error("Cuộc chat này thuộc dự án khác.");
+        toast.error("This chat belongs to another project.");
         return;
       }
       setConversationId(data.conversation_id);
@@ -238,7 +238,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       const listRes = await listProjectConversations(pid);
       if (!listRes.ok) {
         setWaiting(false);
-        setAiError(listRes.error ?? "Không tải được danh sách chat.");
+        setAiError(listRes.error ?? "Could not load the chat list.");
         return;
       }
       const first = listRes.data?.[0];
@@ -251,7 +251,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       const createRes = await startProjectConversation(pid);
       setWaiting(false);
       if (!createRes.ok) {
-        setAiError(createRes.error ?? "Không mở được cuộc chat.");
+        setAiError(createRes.error ?? "Could not open the chat.");
         return;
       }
       await openConversationById(createRes.data.conversation_id);
@@ -266,7 +266,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     try {
       const result = await startProjectConversation(projectId);
       if (!result.ok) {
-        toast.error(result.error ?? "Không tạo được cuộc trò chuyện.");
+        toast.error(result.error ?? "Could not create the conversation.");
         return false;
       }
       setConversationId(result.data.conversation_id);
@@ -303,9 +303,9 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
     if (projRes.ok) setProject(projRes.data);
     if (msRes.ok) setMilestones(msRes.data ?? []);
-    else setTreeError(msRes.error ?? "Không tải được cột mốc.");
+    else setTreeError(msRes.error ?? "Could not load the milestones.");
     if (taskRes.ok) setTasks(taskRes.data ?? []);
-    else setTreeError(taskRes.error ?? "Không tải được danh sách việc.");
+    else setTreeError(taskRes.error ?? "Could not load the task list.");
 
     // Việc con: gọi song song theo từng task.
     const allTasks = taskRes.ok ? (taskRes.data ?? []) : [];
@@ -456,7 +456,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
    */
   async function handleCreateFixedTask(reminder: string) {
     if (!projectId) return;
-    const title = reminder.trim() || "Cuộc họp cố định";
+    const title = reminder.trim() || "Fixed meeting";
     // Gom giờ nếu reminder có dạng "... 10:00" hoặc "... 10:00-11:00".
     const hhmm = reminder.match(/(\d{1,2}):(\d{2})/);
     const startHour = hhmm ? Number(hhmm[1]) : 9;
@@ -476,11 +476,11 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       estimatedMinutes: durationMin,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không tạo được task cố định.");
+      toast.error(res.error ?? "Could not create the fixed task.");
       return;
     }
     setTasks((prev) => [...prev, res.data]);
-    toast.success("Đã tạo task cố định.");
+    toast.success("Fixed task created.");
   }
 
   /* ===========================================================
@@ -498,8 +498,14 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
   async function handleApplyAndSchedule(messageId: string) {
     if (!conversationId) return;
+    const draftMinutesError = getDraftMinutesError();
     if (draftMinutesError) {
       toast.error(draftMinutesError);
+      return;
+    }
+    const draftDeadlineError = getDraftDeadlineError();
+    if (draftDeadlineError) {
+      toast.error(draftDeadlineError);
       return;
     }
     setApplying(true);
@@ -513,11 +519,11 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
     if (!res.ok) {
       if (res.status === 409) {
-        toast.error("Bản nháp này đã áp dụng hoặc không còn mới nhất.");
+        toast.error("This draft was already applied or is no longer the latest.");
         await openConversationById(conversationId);
         return;
       }
-      toast.error(res.error ?? "Không áp dụng được bản nháp.");
+      toast.error(res.error ?? "Could not apply the draft.");
       return;
     }
 
@@ -532,7 +538,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     if (res.data.schedule) {
       setScheduleResult(res.data.schedule);
       setScheduleError(null);
-      toast.success("Đã tạo và xếp lịch thành công.");
+      toast.success("Tasks created and scheduled successfully.");
     } else if (res.data.schedule_error) {
       setScheduleError(res.data.schedule_error);
       setScheduleResult(null);
@@ -565,7 +571,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     setScheduleBusy(false);
 
     if (!res.ok) {
-      toast.error(res.error ?? "Không xếp được lịch.");
+      toast.error(res.error ?? "Could not schedule.");
       return;
     }
     setScheduleError(null);
@@ -577,13 +583,19 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       slots: res.data.slots ?? [],
       warnings: res.data.warnings ?? [],
     });
-    toast.success("Đã xếp lịch thành công.");
+    toast.success("Scheduled successfully.");
   }
 
   async function handleApplyOnly(messageId: string, edits?: EditedProjectMilestone[]) {
     if (!conversationId || waiting || applying) return;
+    const draftMinutesError = getDraftMinutesError();
     if (draftMinutesError) {
       toast.error(draftMinutesError);
+      return;
+    }
+    const draftDeadlineError = getDraftDeadlineError();
+    if (draftDeadlineError) {
+      toast.error(draftDeadlineError);
       return;
     }
     // Bản sửa tay cũng phải đạt tối thiểu 10 phút.
@@ -591,7 +603,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       for (const m of edits) {
         for (const t of m.tasks ?? []) {
           const err = validateEstimatedMinutes(
-            "Thời lượng (phút)",
+            "Duration (minutes)",
             t.estimated_minutes,
           );
           if (err) {
@@ -600,7 +612,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
           }
           for (const s of t.subtasks ?? []) {
             const subErr = validateEstimatedMinutes(
-              "Thời lượng (phút)",
+              "Duration (minutes)",
               s.estimated_minutes,
             );
             if (subErr) {
@@ -619,11 +631,11 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
 
     if (!res.ok) {
       if (res.status === 409) {
-        toast.error("Bản nháp này đã áp dụng hoặc không còn mới nhất.");
+        toast.error("This draft was already applied or is no longer the latest.");
         await openConversationById(conversationId);
         return;
       }
-      toast.error(res.error ?? "Không áp dụng được bản nháp.");
+      toast.error(res.error ?? "Could not apply the draft.");
       return;
     }
 
@@ -640,7 +652,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     // Milestone được giao vào cột mốc cũ → toast.
     for (const ms of res.data.milestones ?? []) {
       if (ms.reused) {
-        toast.success(`Đã thêm vào cột mốc ${ms.title}.`);
+        toast.success(`Added to milestone ${ms.title}.`);
       }
     }
 
@@ -648,7 +660,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     await openConversationById(conversationId);
     setRefreshKey((k) => k + 1);
     const count = res.data.milestones.flatMap((m) => m.tasks).length;
-    toast.success(count ? `Đã lưu ${count} việc vào dự án.` : "Không có việc mới để lưu.");
+    toast.success(count ? `Saved ${count} tasks in the project.` : "No new tasks to save.");
   }
 
   /* ===========================================================
@@ -663,11 +675,11 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       orderIndex,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không tạo được cột mốc.");
+      toast.error(res.error ?? "Could not create the milestone.");
       return false;
     }
     setMilestones((prev) => [...prev, res.data]);
-    toast.success("Đã thêm cột mốc.");
+    toast.success("Milestone added.");
     return true;
   }
 
@@ -678,7 +690,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       milestoneId,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không tạo được việc.");
+      toast.error(res.error ?? "Could not create the task.");
       return false;
     }
     setTasks((prev) => [...prev, res.data]);
@@ -688,7 +700,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
   async function handleAddSubtask(taskId: string, title: string, estimatedMinutes: number) {
     const current = await listSubtasks(taskId);
     if (!current.ok) {
-      toast.error(current.error ?? "Không tải được danh sách việc con.");
+      toast.error(current.error ?? "Could not load the subtask list.");
       return false;
     }
     const orderIndex = current.data.reduce((max, subtask) => Math.max(max, subtask.orderIndex), 0) + 1;
@@ -698,7 +710,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       orderIndex,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không tạo được việc con.");
+      toast.error(res.error ?? "Could not create the subtask.");
       return false;
     }
     setSubtasksByTaskId((prev) => {
@@ -721,7 +733,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       revisionCount: ms.revisionCount,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không sửa được cột mốc.");
+      toast.error(res.error ?? "Could not edit the milestone.");
       return false;
     }
     setMilestones((prev) =>
@@ -750,7 +762,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       status: task.status,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không sửa được việc.");
+      toast.error(res.error ?? "Could not edit the task.");
       return false;
     }
     setTasks((prev) => prev.map((t) => (t.id === taskId ? res.data : t)));
@@ -770,7 +782,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       status: current.status,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không sửa được việc con.");
+      toast.error(res.error ?? "Could not edit the subtask.");
       return false;
     }
     setSubtasksByTaskId((prev) => {
@@ -789,7 +801,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
   async function handleDeleteMilestone(milestoneId: string) {
     const res = await deleteMilestone(milestoneId);
     if (!res.ok) {
-      toast.error(res.error ?? "Không xoá được cột mốc.");
+      toast.error(res.error ?? "Could not delete the milestone.");
       return false;
     }
     setMilestones((prev) => prev.filter((m) => m.id !== milestoneId));
@@ -800,7 +812,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
   async function handleDeleteTask(taskId: string) {
     const res = await deleteTask(taskId);
     if (!res.ok) {
-      toast.error(res.error ?? "Không xoá được việc.");
+      toast.error(res.error ?? "Could not delete the task.");
       return false;
     }
     setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -810,7 +822,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
   async function handleDeleteSubtask(subtaskId: string) {
     const res = await deleteSubtask(subtaskId);
     if (!res.ok) {
-      toast.error(res.error ?? "Không xoá được việc con.");
+      toast.error(res.error ?? "Could not delete the subtask.");
       return false;
     }
     setSubtasksByTaskId((prev) => {
@@ -840,7 +852,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       status: nextStatus,
     });
     if (!res.ok) {
-      toast.error(res.error ?? "Không cập nhật được việc.");
+      toast.error(res.error ?? "Could not update the task.");
       return;
     }
     setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data : t)));
@@ -854,11 +866,11 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     if (creating) return;
     const name = newProjectName.trim();
     if (!name) {
-      setNewProjectError("Vui lòng điền tên dự án.");
+      setNewProjectError("Please enter a project name.");
       return;
     }
     // Hạn chót phải ở tương lai (không nhận ngày quá khứ).
-    const dateError = validateNotPast("Hạn chót", newProjectDeadline);
+    const dateError = validateNotPast("Due date", newProjectDeadline);
     if (dateError) {
       setNewProjectError(dateError);
       return;
@@ -878,7 +890,7 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
     setCreating(false);
 
     if (!res.ok) {
-      setNewProjectError(res.error ?? "Không tạo được dự án.");
+      setNewProjectError(res.error ?? "Could not create the project.");
       return;
     }
 
@@ -902,16 +914,20 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
    *
    * AI có thể sinh ước lượng rất nhỏ (vd 5 phút) → chặn trước khi apply
    * để không tạo ra việc không làm nổi trong thực tế.
+   *
+   * ⚠️ Dùng hàm thường thay vì `useMemo`: giá trị này chỉ được đọc trong
+   * các handler (không render), và React Compiler không bảo toàn được
+   * memoization thủ công ở đây → lint error `preserve-manual-memoization`.
    */
-  const draftMinutesError = useMemo(() => {
+  function getDraftMinutesError(): string | null {
     if (!latestDraft || latestDraft.applied === true) return null;
     for (const m of latestDraft.milestones ?? []) {
       for (const t of m.tasks ?? []) {
-        const err = validateEstimatedMinutes("Thời lượng (phút)", t.estimated_minutes);
+        const err = validateEstimatedMinutes("Duration (minutes)", t.estimated_minutes);
         if (err) return err;
         for (const s of t.subtasks ?? []) {
           const subErr = validateEstimatedMinutes(
-            "Thời lượng (phút)",
+            "Duration (minutes)",
             s.estimated_minutes,
           );
           if (subErr) return subErr;
@@ -919,7 +935,30 @@ export function useProjectChat(options: UseProjectChatOptions = {}) {
       }
     }
     return null;
-  }, [latestDraft]);
+  }
+
+  /**
+   * Lỗi validate hạn chót của các cột mốc trong bản nháp AI.
+   *
+   * Hạn chót cột mốc không được vượt quá deadline của project — chặn trước
+   * khi apply để không tạo ra cột mốc trễ hạn so với project.
+   *
+   * ⚠️ So sánh theo NGÀY (`YYYY-MM-DD`) → không lệch do timezone.
+   */
+  function getDraftDeadlineError(): string | null {
+    const projectDeadline = project?.deadline?.slice(0, 10) ?? null;
+    if (!projectDeadline || !latestDraft || latestDraft.applied === true) return null;
+    for (const m of latestDraft.milestones ?? []) {
+      const err = validateNotAfter(
+        "Due date",
+        m.deadline,
+        "project deadline",
+        projectDeadline,
+      );
+      if (err) return `Milestone "${m.title}": ${err}`;
+    }
+    return null;
+  }
 
   const handlers: ProjectChatHandlers = {
     onSend: () => void sendTurn("discuss"),

@@ -18,42 +18,42 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang báo cáo doanh thu.
+ * Revenue report page.
  *
  * API: GET /api/admin/revenue?groupBy=day|month|plan&from=&to=
- *  - `from`/`to` là ISO 8601, gồm `from` không gồm `to`.
- *  - Mặc định 30 ngày gần nhất, tối đa 366 ngày.
- *  - Theo ngày/tháng: `rows` đủ mọi mốc (kể cả mốc 0) → biểu đồ không bị hụt.
- *  - Theo gói: gói doanh thu cao nhất lên đầu, `key` là tên gói.
+ *  - `from`/`to` are ISO 8601, `from` inclusive, `to` exclusive.
+ *  - Defaults to the last 30 days, maximum 366 days.
+ *  - By day/month: `rows` covers every period (including zero rows) → no gaps in the chart.
+ *  - By plan: the highest revenue plan comes first, `key` is the plan name.
  */
 
-const VND = new Intl.NumberFormat("vi-VN");
+const VND = new Intl.NumberFormat("en-US");
 
 const GROUP_OPTIONS: Array<{ value: RevenueGroupBy; label: string }> = [
-  { value: "day", label: "Theo ngày" },
-  { value: "month", label: "Theo tháng" },
-  { value: "plan", label: "Theo gói" },
+  { value: "day", label: "By day" },
+  { value: "month", label: "By month" },
+  { value: "plan", label: "By plan" },
 ];
 
 function formatVnd(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return `${VND.format(value)} đ`;
+  return `${VND.format(value)} VND`;
 }
 
 function formatShortVnd(value: number): string {
   if (Math.abs(value) >= 1000000000) {
-    return `${(value / 1000000000).toFixed(1).replace(/\.0$/, "")} tỷ`;
+    return `${(value / 1000000000).toFixed(1).replace(/\.0$/, "")}B`;
   }
   if (Math.abs(value) >= 1000000) {
-    return `${(value / 1000000).toFixed(1).replace(/\.0$/, "")} tr`;
+    return `${(value / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
   }
   if (Math.abs(value) >= 1000) {
-    return `${(value / 1000).toFixed(1).replace(/\.0$/, "")} ng`;
+    return `${(value / 1000).toFixed(1).replace(/\.0$/, "")}K`;
   }
   return VND.format(value);
 }
 
-/** `yyyy-MM-dd` trong giờ local (BE mặc định 30 ngày gần nhất theo UTC). */
+/** `yyyy-MM-dd` in local time (the backend defaults to the last 30 days in UTC). */
 function toDateInput(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -62,11 +62,11 @@ function toDateInput(d: Date): string {
 }
 
 /**
- * Nhãn trục X — rút gọn để không chồng lên nhau.
+ * X-axis label — shortened so labels do not overlap.
  *
- * - Theo ngày  : `2026-10-17` → `17/10`
- * - Theo tháng : `2026-10`    → `T10/26`
- * - Theo gói   : giữ nguyên tên gói (BE đã trả key là tên).
+ * - By day  : `2026-10-17` → `17/10`
+ * - By month: `2026-10`    → `T10/26`
+ * - By plan : keep the plan name (the backend returns the name as the key).
  */
 function formatAxisLabel(key: string, groupBy: RevenueGroupBy): string {
   if (groupBy === "day") {
@@ -85,11 +85,11 @@ function formatAxisLabel(key: string, groupBy: RevenueGroupBy): string {
 }
 
 /**
- * Bước nhảy hiển thị nhãn: cứ mỗi `step` cột mới hiện 1 nhãn.
+ * Label display step: show one label every `step` columns.
  *
- * Mỗi nhãn ngày rộng ~34px, nên bước nhảy phải đủ lớn để nhãn không chồng
- * lên nhau. Vì số cột thay đổi theo khoảng thời gian, ta ưu tiên các bước
- * "đẹp" (1, 2, 3, 5, 7, 10, 14, 20, 30...) sao cho tổng số nhãn <= 12.
+ * Each day label is ~34px wide, so the step must be large enough to avoid overlap.
+ * Since the column count changes with the range, we prefer “nice” steps
+ * (1, 2, 3, 5, 7, 10, 14, 20, 30...) so the total label count stays <= 12.
  */
 function axisLabelStep(total: number): number {
   if (total <= 1) return 1;
@@ -118,22 +118,22 @@ export function AdminRevenue() {
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   /**
-   * Validate khoảng ngày phía client trước khi gọi API.
-   * Trả về payload đã chuẩn hoá (from/to ISO, `to` không gồm).
+   * Validate the date range on the client before calling the API.
+   * Returns the normalized payload (from/to ISO, `to` exclusive).
    */
   const range = useMemo(() => {
     if (!fromDate || !toDate) {
-      return { error: "Vui lòng chọn đầy đủ ngày bắt đầu và ngày kết thúc." };
+      return { error: "Please pick both a start date and an end date." };
     }
     if (toDate <= fromDate) {
-      return { error: "Ngày kết thúc phải sau ngày bắt đầu." };
+      return { error: "The end date must be after the start date." };
     }
     const spanDays =
       (new Date(toDate).getTime() - new Date(fromDate).getTime()) / 86400000;
     if (spanDays > 366) {
-      return { error: "Khoảng thời gian tối đa là 366 ngày." };
+      return { error: "The maximum period is 366 days." };
     }
-    // `from` gồm, `to` không gồm → cộng 1 ngày để `to` bao gồm cả ngày chọn.
+    // `from` inclusive, `to` exclusive → add one day so `to` covers the selected day.
     const toInclusive = new Date(toDate);
     toInclusive.setDate(toInclusive.getDate() + 1);
     return {
@@ -154,7 +154,7 @@ export function AdminRevenue() {
       ]);
 
       if (!revRes.ok) {
-        return { ok: false, error: revRes.error ?? "Không tải được báo cáo doanh thu." };
+        return { ok: false, error: revRes.error ?? "Could not load the revenue report." };
       }
 
       return {
@@ -194,20 +194,20 @@ export function AdminRevenue() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">BÁO CÁO TÀI CHÍNH</span>
+          <span className="adm-eyebrow">FINANCIAL REPORT</span>
           <h1 className="adm-page-title">Doanh thu</h1>
           <p className="adm-page-sub">
-            Doanh thu tính theo ngày thanh toán của giao dịch thành công.
+            Revenue is calculated from the payment date of successful transactions.
           </p>
         </div>
       </div>
 
-      {/* ============ Bộ lọc ============ */}
+      {/* ============ Filters ============ */}
       <section className="adm-card adm-card--filter">
         <div className="adm-filter">
           <div className="adm-field">
-            <span className="adm-label">Tổng hợp theo</span>
-            <div className="adm-segment" role="radiogroup" aria-label="Tổng hợp theo">
+            <span className="adm-label">Aggregate by</span>
+            <div className="adm-segment" role="radiogroup" aria-label="Aggregate by">
               {GROUP_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
@@ -225,7 +225,7 @@ export function AdminRevenue() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-rev-from">
-              Từ ngày
+              From date
             </label>
             <input
               id="adm-rev-from"
@@ -239,7 +239,7 @@ export function AdminRevenue() {
 
           <div className="adm-field">
             <label className="adm-label" htmlFor="adm-rev-to">
-              Đến ngày
+              To date
             </label>
             <input
               id="adm-rev-to"
@@ -252,19 +252,19 @@ export function AdminRevenue() {
           </div>
 
           <div className="adm-field">
-            <span className="adm-label">Khoảng nhanh</span>
+            <span className="adm-label">Quick range</span>
             <div className="adm-preset-row">
               <button type="button" className="adm-chip" onClick={() => applyPreset(7)}>
-                7 ngày
+                7 days
               </button>
               <button type="button" className="adm-chip" onClick={() => applyPreset(30)}>
-                30 ngày
+                30 days
               </button>
               <button type="button" className="adm-chip" onClick={() => applyPreset(90)}>
-                90 ngày
+                90 days
               </button>
               <button type="button" className="adm-chip" onClick={() => applyPreset(365)}>
-                1 năm
+                1 year
               </button>
             </div>
           </div>
@@ -273,7 +273,7 @@ export function AdminRevenue() {
             <span className="material-symbols-outlined" aria-hidden="true">
               search
             </span>
-            Áp dụng
+            Apply
           </button>
         </div>
 
@@ -286,72 +286,72 @@ export function AdminRevenue() {
       </section>
 
       {loading ? (
-        <AdminLoading label="Đang tải báo cáo…" />
+        <AdminLoading label="Loading report…" />
       ) : error ? (
         <AdminErrorState message={error} onRetry={reload} />
       ) : (
         <>
           {/* ============ KPI ============ */}
-          <section className="adm-kpi-grid" aria-label="Tổng quan doanh thu">
+          <section className="adm-kpi-grid" aria-label="Revenue overview">
             <article className="adm-kpi adm-kpi--accent">
               <span className="adm-kpi__label">Doanh thu</span>
               <strong className="adm-kpi__value adm-mono">
                 {formatShortVnd(totals?.grossRevenue ?? 0)}
               </strong>
-              <span className="adm-kpi__foot">Tổng tiền giao dịch thành công</span>
+              <span className="adm-kpi__foot">Total value of successful transactions</span>
             </article>
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Giao dịch thành công</span>
+              <span className="adm-kpi__label">Successful transactions</span>
               <strong className="adm-kpi__value adm-mono">
                 {totals?.succeededTransactions ?? 0}
               </strong>
-              <span className="adm-kpi__foot">Trong kỳ đang xem</span>
+              <span className="adm-kpi__foot">In the current period</span>
             </article>
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Giá trị đơn trung bình</span>
+              <span className="adm-kpi__label">Average order value</span>
               <strong className="adm-kpi__value adm-mono">
                 {formatShortVnd(totals?.averageOrderValue ?? 0)}
               </strong>
-              <span className="adm-kpi__foot">Mỗi giao dịch thành công</span>
+              <span className="adm-kpi__foot">Per successful transaction</span>
             </article>
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Hoá đơn phát hành</span>
+              <span className="adm-kpi__label">Invoices issued</span>
               <strong className="adm-kpi__value adm-mono">{totals?.invoicesIssued ?? 0}</strong>
               <span className="adm-kpi__foot">
-                {totals?.newPayingUsers ?? 0} người dùng trả phí mới
+                {totals?.newPayingUsers ?? 0} new paying users
               </span>
             </article>
           </section>
 
-          {/* ============ Biểu đồ ============ */}
+          {/* ============ Chart ============ */}
           <section className="adm-card">
             <header className="adm-card__head">
               <div>
                 <span className="adm-eyebrow">
-                  {groupBy === "plan" ? "THEO GÓI" : "THEO THỜI GIAN"}
+                  {groupBy === "plan" ? "BY PLAN" : "OVER TIME"}
                 </span>
-                <h2 className="adm-card__title">Diễn biến doanh thu</h2>
+                <h2 className="adm-card__title">Revenue trend</h2>
               </div>
               <AdminPill tone="accent">
-                {report?.rows.length ?? 0} mốc
+                {report?.rows.length ?? 0} periods
               </AdminPill>
             </header>
 
             {!report || report.rows.length === 0 ? (
               <AdminEmptyState
                 icon="monitoring"
-                title="Không có dữ liệu trong kỳ này"
-                hint="Thử mở rộng khoảng thời gian hoặc chọn khoảng nhanh khác."
+                title="No data in this period"
+                hint="Try widening the date range or picking another quick range."
               />
             ) : (
-              <div className="adm-chart" role="img" aria-label="Biểu đồ doanh thu theo kỳ">
+              <div className="adm-chart" role="img" aria-label="Revenue chart for the period">
                 <div className="adm-chart__bars">
                   {report.rows.map((row, index) => {
                     const height = Math.max(
                       2,
                       (Math.abs(row.revenue) / maxRowRevenue) * 100,
                     );
-                    /* Chỉ hiện nhãn mỗi `step` cột — tránh chồng chữ. */
+                    /* Only show a label every `step` columns — avoid overlapping text. */
                     const showLabel =
                       index % axisLabelStep(report.rows.length) === 0;
                     return (
@@ -385,13 +385,13 @@ export function AdminRevenue() {
             )}
           </section>
 
-          {/* ============ Bảng chi tiết ============ */}
+          {/* ============ Detail table ============ */}
           <section className="adm-card">
             <header className="adm-card__head">
               <div>
-                <span className="adm-eyebrow">CHI TIẾT</span>
+                <span className="adm-eyebrow">DETAIL</span>
                 <h2 className="adm-card__title">
-                  {groupBy === "plan" ? "Doanh thu theo gói" : "Doanh thu theo mốc"}
+                  {groupBy === "plan" ? "Revenue by plan" : "Revenue by period"}
                 </h2>
               </div>
             </header>
@@ -400,10 +400,10 @@ export function AdminRevenue() {
               <table className="adm-table">
                 <thead>
                   <tr>
-                    <th scope="col">{groupBy === "plan" ? "Gói" : "Mốc"}</th>
+                    <th scope="col">{groupBy === "plan" ? "Plan" : "Period"}</th>
                     <th scope="col" className="adm-table__num">Doanh thu</th>
-                    <th scope="col" className="adm-table__num">Giao dịch</th>
-                    <th scope="col" className="adm-table__num">Tỉ trọng</th>
+                    <th scope="col" className="adm-table__num">Transactions</th>
+                    <th scope="col" className="adm-table__num">Share</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -424,26 +424,26 @@ export function AdminRevenue() {
             </div>
           </section>
 
-          {/* ============ Giao dịch & hoá đơn ============ */}
+          {/* ============ Transactions & invoices ============ */}
           <section className="adm-grid adm-grid--2">
             <article className="adm-card">
               <header className="adm-card__head">
                 <div>
-                  <span className="adm-eyebrow">GIAO DỊCH</span>
-                  <h2 className="adm-card__title">Giao dịch gần nhất</h2>
+                  <span className="adm-eyebrow">TRANSACTIONS</span>
+                  <h2 className="adm-card__title">Recent transactions</h2>
                 </div>
               </header>
 
               {transactions.length === 0 ? (
-                <AdminEmptyState icon="receipt_long" title="Chưa có giao dịch trong kỳ" />
+                <AdminEmptyState icon="receipt_long" title="No transactions in this period" />
               ) : (
                 <div className="adm-table-wrap">
                   <table className="adm-table adm-table--compact">
                     <thead>
                       <tr>
-                        <th scope="col">Mã đơn</th>
-                        <th scope="col">Trạng thái</th>
-                        <th scope="col" className="adm-table__num">Số tiền</th>
+                        <th scope="col">Order ID</th>
+                        <th scope="col">Status</th>
+                        <th scope="col" className="adm-table__num">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -477,21 +477,21 @@ export function AdminRevenue() {
             <article className="adm-card">
               <header className="adm-card__head">
                 <div>
-                  <span className="adm-eyebrow">HOÁ ĐƠN</span>
-                  <h2 className="adm-card__title">Hoá đơn gần nhất</h2>
+                  <span className="adm-eyebrow">INVOICES</span>
+                  <h2 className="adm-card__title">Recent invoices</h2>
                 </div>
               </header>
 
               {invoices.length === 0 ? (
-                <AdminEmptyState icon="receipt_long" title="Chưa có hoá đơn trong kỳ" />
+                <AdminEmptyState icon="receipt_long" title="No invoices in this period" />
               ) : (
                 <div className="adm-table-wrap">
                   <table className="adm-table adm-table--compact">
                     <thead>
                       <tr>
-                        <th scope="col">Số hoá đơn</th>
-                        <th scope="col">Gói</th>
-                        <th scope="col" className="adm-table__num">Số tiền</th>
+                        <th scope="col">Invoice number</th>
+                        <th scope="col">Plan</th>
+                        <th scope="col" className="adm-table__num">Amount</th>
                       </tr>
                     </thead>
                     <tbody>

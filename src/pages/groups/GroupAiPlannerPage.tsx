@@ -41,6 +41,7 @@ import {
   type GroupChatMode,
   type GroupConversationDto,
 } from "../../lib/group-ai-api";
+import { validateNotAfter } from "../../lib/date-validation";
 import {
   createGroupMilestone,
   createGroupSubTask,
@@ -629,6 +630,22 @@ export function GroupAiPlannerPage() {
         setApplyError(problems[0]);
         return;
       }
+      // Hạn chót milestone không được vượt quá deadline của nhóm.
+      const groupDeadline = group?.deadline ? group.deadline.slice(0, 10) : null;
+      if (groupDeadline) {
+        for (const ms of selectedDraft.milestones) {
+          const dueError = validateNotAfter(
+            "Due date",
+            ms.deadline,
+            "group deadline",
+            groupDeadline,
+          );
+          if (dueError) {
+            setApplyError(`Milestone "${ms.title || "untitled"}": ${dueError}`);
+            return;
+          }
+        }
+      }
 
       applyingRef.current = true;
       setApplying(true);
@@ -766,7 +783,7 @@ export function GroupAiPlannerPage() {
         setApplying(false);
       }
     },
-    [activeChatId, busyConflict, editableDraft, group?.status, groupId, loadingChat, loadGroup, members, progress, reportError, toast],
+    [activeChatId, busyConflict, editableDraft, group?.deadline, group?.status, groupId, loadingChat, loadGroup, members, progress, reportError, toast],
   );
 
   /* ===========================================================
@@ -807,9 +824,9 @@ export function GroupAiPlannerPage() {
     return (
       <div className="aic-left__state" style={{ minHeight: "60vh" }}>
         <span className="material-symbols-outlined">error</span>
-        <p>{groupError ?? "Không tìm thấy nhóm."}</p>
+        <p>{groupError ?? "Group not found."}</p>
         <Link to="/groups" className="aic-btn aic-btn--ghost">
-          Về danh sách nhóm
+          Back to the group list
         </Link>
       </div>
     );
@@ -871,15 +888,15 @@ export function GroupAiPlannerPage() {
       />
 
       {/* ============ PHẢI: bản nháp + việc nhóm ============ */}
-      <aside className="aic-right" aria-label="Bản nháp kế hoạch">
+      <aside className="aic-right" aria-label="Plan draft">
         <header className="aic-right__head">
           <div className="aic-right__title-row">
-            <h2 className="aic-right__title">Kế hoạch nhóm</h2>
+            <h2 className="aic-right__title">Group plan</h2>
             <Link
               to={`/groups/${groupId}`}
               className="aic-icon-btn"
-              title="Về trang nhóm"
-              aria-label="Về trang nhóm"
+              title="Back to the group page"
+              aria-label="Back to the group page"
             >
               <span className="material-symbols-outlined">arrow_back</span>
             </Link>
@@ -887,7 +904,7 @@ export function GroupAiPlannerPage() {
           {activeChat && (
             <div className="aic-right__meta">
               <span className="aic-right__client">
-                {activeChat.title || "Kế hoạch nhóm"}
+                {activeChat.title || "Group plan"}
               </span>
               <span className="aic-right__deadline">
           {activeChat.status === "applied" ? "Saved to group" : "Brief is open"}
@@ -915,7 +932,7 @@ export function GroupAiPlannerPage() {
                   }}
                 >
                   <span className="material-symbols-outlined">refresh</span>
-                  Thử lại
+                  Try again
                 </button>
               )}
             </div>
@@ -931,6 +948,7 @@ export function GroupAiPlannerPage() {
             savedTasks={progress?.tasks}
             groupPath={`/groups/${groupId}`}
             error={applyError}
+            groupDeadline={group?.deadline ?? null}
             busyConflict={busyConflict}
             onPatchMilestone={patchMilestone}
             onPatchTask={patchTask}
@@ -960,7 +978,7 @@ export function GroupAiPlannerPage() {
           aria-expanded={pane === "history"}
           onClick={() => setPane(pane === "history" ? null : "history")}
         >
-          Lịch sử
+          History
         </button>
         <button
           type="button"
@@ -968,7 +986,7 @@ export function GroupAiPlannerPage() {
           aria-expanded={pane === "work"}
           onClick={() => setPane(pane === "work" ? null : "work")}
         >
-          Kế hoạch
+          Plan
         </button>
       </div>
 

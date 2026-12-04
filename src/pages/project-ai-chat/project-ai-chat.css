@@ -759,6 +759,15 @@
   border-top: 1px solid var(--pac-hairline);
 }
 .pac-actions .pac-btn--primary { flex: 1; }
+.pac-error {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--pac-error);
+  background: var(--pac-error-wash);
+}
 .pac-applied-note {
   margin: 0;
   font-size: 13px;

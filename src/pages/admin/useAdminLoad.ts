@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 
 /**
- * Hook tải dữ liệu bất đồng bộ cho các trang Admin.
+ * Async data loading hook for the Admin pages.
  *
- * Vì sao không gọi `load()` trực tiếp trong `useEffect`?
- * Rule `react-hooks/set-state-in-effect` cấm setState đồng bộ ngay trong thân
- * effect (gây cascading render). Cách đúng theo convention của repo (xem
- * `Dashboard.tsx`): setState chỉ chạy SAU `await`, và dùng cờ `cancelled`
- * để bỏ qua kết quả của request đã bị huỷ khi unmount / đổi dependency.
+ * Why not call `load()` directly inside `useEffect`?
+ * The `react-hooks/set-state-in-effect` rule forbids synchronous setState in the
+ * effect body (it causes cascading renders). The correct approach follows the
+ * repo convention (see `Dashboard.tsx`): setState only runs AFTER `await`, and a
+ * `cancelled` flag ignores the result of requests aborted on unmount / dependency change.
  *
- * `reload()` dùng sau mỗi thao tác ghi để nạp lại dữ liệu.
+ * `reload()` is used after each write operation to refresh the data.
  */
 export function useAdminLoad<T>(
   loader: () => Promise<{ ok: boolean; data?: T; error?: string }>,
@@ -41,7 +41,7 @@ export function useAdminLoad<T>(
         setData(res.data ?? null);
         setError(null);
       } else {
-        setError(res.error ?? "Không tải được dữ liệu.");
+        setError(res.error ?? "Could not load the data.");
       }
       setLoading(false);
     })();

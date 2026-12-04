@@ -242,6 +242,48 @@
 .ms-header--in {
   animation: ms-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* ============================================================
+ * Banner "Archived" — project đã lưu trữ → chỉ đọc
+ * ============================================================ */
+.ms-archived-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding: 0.75rem 1rem;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--primary);
+  border-radius: 8px;
+}
+
+.ms-archived-icon {
+  font-size: 20px;
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.ms-archived-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ms-archived-text strong {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--body);
+}
+
+.ms-archived-text span {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--mute);
+}
 @media (min-width: 768px) {
   .ms-header {
     flex-direction: row;

@@ -84,6 +84,54 @@ export function validateNotPast(
 }
 
 /**
+ * Kiểm tra 1 mốc không được vượt quá 1 mốc trần (ví dụ hạn chót milestone
+ * không được sau deadline của project).
+ *
+ * - Giá trị rỗng → `null` (không có giá trị → không validate).
+ * - Mốc trần rỗng → `null` (project không có deadline → không giới hạn).
+ * - Vượt quá mốc trần → message lỗi.
+ *
+ * @param label      Tên hiển thị của giá trị đang kiểm tra (vd "Due date").
+ * @param value      Giá trị cần kiểm tra.
+ * @param maxLabel   Tên hiển thị của mốc trần (vd "project deadline").
+ * @param maxValue   Mốc trần.
+ */
+export function validateNotAfter(
+  label: string,
+  value: string | null | undefined,
+  maxLabel: string,
+  maxValue: string | null | undefined,
+): string | null {
+  if (!value || !maxValue) return null;
+
+  const v = toCalendarDay(value);
+  const m = toCalendarDay(maxValue);
+  if (!v || !m) return null;
+
+  // So sánh theo NGÀY (YYYY-MM-DD) → không lệch do timezone.
+  if (v > m) {
+    return `${label} cannot be later than the ${maxLabel}.`;
+  }
+  return null;
+}
+
+/**
+ * Rút ra chuỗi ngày `YYYY-MM-DD` của 1 giá trị ngày/ngày-giờ.
+ *
+ * - `YYYY-MM-DD` → giữ nguyên.
+ * - ISO đầy đủ (`2026-12-20T00:00:00Z`) → lấy phần ngày đầu tiên.
+ *
+ * ⚠️ Quy ước này khớp với `toDateInput` dùng ở các form date input
+ * (`value.slice(0, 10)`) → so sánh luôn nhất quán với giá trị user thấy.
+ */
+function toCalendarDay(value: string): string | null {
+  const s = value.trim();
+  if (!s) return null;
+  const day = s.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+/**
  * Kiểm tra thứ tự 2 mốc: `end` phải >= `start`.
  *
  * @param allowEqual Cho phép `end === start` (mặc định `true` — deadline

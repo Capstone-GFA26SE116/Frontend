@@ -8,7 +8,13 @@ import {
   type PlanRow,
   type SavedPlan,
 } from "../../lib/excel-plan-api";
-import { indexPlan, projectKey, selectedRows, type RowKind } from "./excel-plan-tree";
+import {
+  indexPlan,
+  planDeadlineErrors,
+  projectKey,
+  selectedRows,
+  type RowKind,
+} from "./excel-plan-tree";
 
 const issueText: Record<string, string> = {
   duplicate: "Mã bị trùng",
@@ -200,6 +206,12 @@ export function ExcelPlanImport({ onSwitch }: { onSwitch: () => void }) {
 
   async function save() {
     if (!selected?.projects.length || overLimit || pending.current) return;
+    // Hạn chót cột mốc / việc không được vượt quá deadline của dự án.
+    const deadlineProblems = planDeadlineErrors(selected);
+    if (deadlineProblems.length) {
+      setError(deadlineProblems[0]);
+      return;
+    }
     const payload = JSON.stringify(selected);
     if (request.current?.payload !== payload) {
       request.current = { payload, id: crypto.randomUUID() };

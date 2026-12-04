@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/useAuth";
 import { useStaggeredMount } from "../../hooks/useStaggeredMount";
 import {
   getMe,
+  getMyUsage,
   listInvoices,
   listSubscriptionPlans,
   listUserSubscriptions,
@@ -11,6 +12,8 @@ import {
   updateSettings,
   type InvoiceDto,
   type MeResponse,
+  type MyUsageDto,
+  type SubscriptionPlanDto,
   type UserSubscriptionDto,
 } from "../../lib/api-client";
 import {
@@ -170,7 +173,7 @@ export function ProfilePage() {
   }, []);
 
   /* Tên hiển thị: ưu tiên dữ liệu từ API, fallback về user trong context. */
-  const displayName = me?.fullName || user?.name || "Chưa cập nhật";
+  const displayName = me?.fullName || user?.name || "Not set";
   const displayEmail = me?.email || user?.email || "—";
   const initial = (displayName || "?").trim().charAt(0).toUpperCase();
 
@@ -179,19 +182,19 @@ export function ProfilePage() {
     const raw =
       me?.currentSubscription?.planName || me?.currentPlanName || null;
     if (!raw) return null;
-    // Ưu tiên tên BE trả về ("Miễn phí", "Tiêu chuẩn", "test").
+    // Ưu tiên tên BE trả về ("Free", "Standard", "test").
     // Chỉ map mã kỹ thuật cũ ("starter", "pro", "team") sang tên hiển thị.
     const key = raw.trim().toLowerCase();
     const known: Record<string, string> = {
-      starter: "Miễn phí",
-      free: "Miễn phí",
-      "gói miễn phí": "Miễn phí",
-      "miễn phí": "Miễn phí",
-      pro: "Tiêu chuẩn",
-      professional: "Tiêu chuẩn",
-      "gói pro": "Tiêu chuẩn",
-      team: "Nhóm Chuyên gia",
-      "gói nhóm": "Nhóm Chuyên gia",
+      starter: "Free",
+      free: "Free",
+      "gói miễn phí": "Free",
+      "miễn phí": "Free",
+      pro: "Standard",
+      professional: "Standard",
+      "gói pro": "Standard",
+      team: "Team",
+      "gói nhóm": "Team",
     };
     return known[key] ?? raw.trim();
   }, [me]);
@@ -212,33 +215,43 @@ export function ProfilePage() {
     );
   }, [me]);
 
-  /* Gói đang chờ (Scheduled) + hoá đơn + lịch sử giao dịch. */
+  /** Gói đang chờ (Scheduled) + hoá đơn + lịch sử giao dịch. */
   const [scheduled, setScheduled] = useState<UserSubscriptionDto[]>([]);
+  /** Subscription đang ACTIVE — nguồn fallback cho `aiCallsUsed`. */
+  const [activeSub, setActiveSub] = useState<UserSubscriptionDto | null>(null);
   const [invoices, setInvoices] = useState<InvoiceDto[]>([]);
   /** Tên gói theo planId — để hiện tên thay vì GUID thô. */
   const [planNames, setPlanNames] = useState<Record<string, string>>({});
+  /** Hạn mức gói (số project/nhóm đã dùng) — nguồn: GET /api/me/usage. */
+  const [usage, setUsage] = useState<MyUsageDto | null>(null);
+  /** Danh sách gói đầy đủ — fallback cho hạn mức AI calls / storage. */
+  const [plans, setPlans] = useState<SubscriptionPlanDto[]>([]);
 
   /**
-   * Tên gói để hiển thị, ưu tiên theo thứ tự:
-   *   1. `planNames[planId]` — từ GET /api/subscription-plans (tên chuẩn của BE)
-   *   2. `currentSubscription.planName` — BE gửi kèm trong /api/me
-   *   3. `currentPlanName` — BE deploy cũ
+   * Tên gói hiển thị, ưu tiên theo thứ tự:
+   *   1. `usage.planName` — từ `GET /api/me/usage` (nguồn chuẩn theo spec)
+   *   2. `planNames[planId]` — từ GET /api/subscription-plans (tên chuẩn của BE)
+   *   3. `currentSubscription.planName` — BE gửi kèm trong /api/me
+   *   4. `currentPlanName` — BE deploy cũ
    * Dùng để thay cho GUID thô ở mọi chỗ hiện `planId`.
    */
   const currentPlanTitle = useMemo(() => {
+    const usageName = usage?.planName?.trim();
+    if (usageName) return usageName;
     const sub = me?.currentSubscription;
     if (!sub) return planName ?? "Free plan";
     return planNames[sub.planId] || sub.planName || planName || "Free plan";
-  }, [me, planName, planNames]);
+  }, [me, planName, planNames, usage]);
 
   useEffect(() => {
     if (!me) return;
     let cancelled = false;
     void (async () => {
-      const [subRes, invRes, plansRes] = await Promise.all([
+      const [subRes, invRes, plansRes, usageRes] = await Promise.all([
         listUserSubscriptions(),
         listInvoices(),
         listSubscriptionPlans(),
+        getMyUsage(),
       ]);
       if (cancelled) return;
       if (subRes.ok) {
@@ -247,20 +260,113 @@ export function ProfilePage() {
             (s) => (s.status ?? "").toLowerCase() === "scheduled",
           ),
         );
+        setActiveSub(
+          subRes.data.find(
+            (s) => (s.status ?? "").toLowerCase() === "active",
+          ) ?? null,
+        );
       }
       if (invRes.ok) setInvoices(invRes.data);
       if (plansRes.ok) {
+        setPlans(plansRes.data);
         const map: Record<string, string> = {};
         for (const p of plansRes.data) {
           if (p.id && p.name) map[p.id] = p.name;
         }
         setPlanNames(map);
       }
+      if (usageRes.ok) setUsage(usageRes.data);
     })();
     return () => {
       cancelled = true;
     };
   }, [me]);
+
+  /**
+   * Hạn mức số project/nhóm theo gói.
+   *
+   * - `projectLimit = null` → không giới hạn → không hiện thanh tiến trình.
+   * - Người dùng có `usage.totalProjectsUsed` / `usage.projectLimit`.
+   */
+  const projectQuota = useMemo(() => {
+    if (!usage) return null;
+    const limit = usage.projectLimit;
+    if (limit == null || limit <= 0) return null;
+    const used = usage.totalProjectsUsed;
+    return {
+      used,
+      limit,
+      remaining: Math.max(0, limit - used),
+      percent: Math.min(100, Math.round((used / limit) * 100)),
+      personal: usage.personalProjectsUsed,
+      groups: usage.ownedGroupsUsed,
+    };
+  }, [usage]);
+
+  /**
+   * Hạn mức lượt gọi AI.
+   *
+   * Ưu tiên `usage.aiCallLimit` (BE trả trực tiếp). Nếu BE không trả →
+   * fallback về hạn mức của gói hiện tại trong `GET /api/subscription-plans`.
+   *
+   * - limit = null → không giới hạn → không hiện thanh tiến trình.
+   */
+  const aiCallQuota = useMemo(() => {
+    if (!usage) return null;
+    const currentPlanId = me?.currentSubscription?.planId ?? null;
+
+    // Ưu tiên giá trị BE trả trong /api/me/usage.
+    let limit = usage.aiCallLimit ?? null;
+    // Fallback: lấy từ danh sách gói theo planId của subscription hiện tại.
+    if (limit == null && currentPlanId) {
+      const plan = plans.find((p) => p.id === currentPlanId);
+      if (plan) limit = plan.aiCallLimit;
+    }
+
+    const used = usage.aiCallsUsed ?? activeSub?.aiCallsUsed ?? 0;
+    if (limit == null || limit <= 0) {
+      // Không giới hạn → vẫn hiện số đã dùng, không hiện thanh tiến trình.
+      return { used, limit: null, percent: 0 };
+    }
+    return {
+      used,
+      limit,
+      percent: Math.min(100, Math.round((used / limit) * 100)),
+    };
+  }, [usage, plans, activeSub, me]);
+
+  /**
+   * Hạn mức dung lượng lưu trữ.
+   *
+   * BE trả `storageLimitMb` (null = không giới hạn) + `storageUsedBytes`.
+   * → Đổi bytes ra MB để hiển thị cùng đơn vị với hạn mức.
+   *
+   * Nếu BE không trả `storageLimitMb` → fallback về gói hiện tại trong
+   * `GET /api/subscription-plans`.
+   */
+  const storageQuota = useMemo(() => {
+    if (!usage) return null;
+    const usedBytes = usage.storageUsedBytes ?? 0;
+    const usedMb = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
+
+    let limit = usage.storageLimitMb ?? null;
+    if (limit == null) {
+      const currentPlanId = me?.currentSubscription?.planId ?? null;
+      if (currentPlanId) {
+        const plan = plans.find((p) => p.id === currentPlanId);
+        if (plan) limit = plan.storageLimitMb ?? null;
+      }
+    }
+
+    if (limit == null || limit <= 0) {
+      return { usedMb, limit: null, percent: 0 };
+    }
+    return {
+      usedMb,
+      limit,
+      percent: Math.min(100, Math.round((usedMb / limit) * 100)),
+    };
+  }, [usage, plans, me]);
 
   const gcal = useMemo(() => calendarBadge(me?.googleCalendarStatus), [me]);
 
@@ -326,7 +432,7 @@ export function ProfilePage() {
   const saveName = useCallback(async () => {
     const next = nameDraft.trim();
     if (!next) {
-      setSaveError("Tên hiển thị không được để trống.");
+      setSaveError("Display name cannot be empty.");
       return;
     }
     if (next === (me?.fullName ?? "").trim()) {
@@ -340,7 +446,7 @@ export function ProfilePage() {
     setSaving(false);
 
     if (!res.ok) {
-      setSaveError(res.error ?? "Không lưu được tên. Vui lòng thử lại.");
+      setSaveError(res.error ?? "Could not save the name. Please try again.");
       return;
     }
     setMe(res.data);
@@ -960,7 +1066,7 @@ export function ProfilePage() {
               style={cardDelay(2)}
             >
               <div className="prof-card__head">
-                <span className="prof-card__eyebrow">Subscription</span>
+                <span className="prof-card__eyebrow">Your subscription</span>
                 <span className="material-symbols-outlined prof-card__icon">
                   workspace_premium
                 </span>
@@ -1002,11 +1108,169 @@ export function ProfilePage() {
                 </dl>
               )}
 
+              {/* ============ Hạn mức project / nhóm (GET /api/me/usage) ============ */}
+              {projectQuota && (
+                <div className="prof-usage">
+                  <div className="prof-usage__head">
+                    <span className="prof-scheduled__label">
+                      Projects & groups
+                    </span>
+                    <span className="prof-mono prof-usage__count">
+                      {projectQuota.used} / {projectQuota.limit}
+                    </span>
+                  </div>
+                  <div
+                    className="prof-usage__bar prof-usage__bar--split"
+                    role="progressbar"
+                    aria-valuenow={projectQuota.used}
+                    aria-valuemin={0}
+                    aria-valuemax={projectQuota.limit}
+                  >
+                    <span
+                      className="prof-usage__fill prof-usage__fill--personal"
+                      style={{
+                        width: `${Math.min(100, Math.round((projectQuota.personal / projectQuota.limit) * 100))}%`,
+                      }}
+                    />
+                    <span
+                      className="prof-usage__fill prof-usage__fill--groups"
+                      style={{
+                        width: `${Math.min(100, Math.round((projectQuota.groups / projectQuota.limit) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <dl className="prof-usage__breakdown">
+                    <div className="prof-usage__row">
+                      <dt>
+                        <span className="material-symbols-outlined prof-icon-16">
+                          folder
+                        </span>
+                        Personal projects
+                      </dt>
+                      <dd className="prof-mono">{projectQuota.personal}</dd>
+                    </div>
+                    <div className="prof-usage__row">
+                      <dt>
+                        <span className="material-symbols-outlined prof-icon-16">
+                          groups
+                        </span>
+                        Owned groups
+                      </dt>
+                      <dd className="prof-mono">{projectQuota.groups}</dd>
+                    </div>
+                    <div className="prof-usage__row">
+                      <dt>
+                        <span className="material-symbols-outlined prof-icon-16">
+                          event_available
+                        </span>
+                        Remaining
+                      </dt>
+                      <dd className="prof-mono">{projectQuota.remaining}</dd>
+                    </div>
+                  </dl>
+                  {projectQuota.remaining === 0 && (
+                    <p className="prof-usage__warn">
+                      <span className="material-symbols-outlined prof-icon-16">
+                        warning
+                      </span>
+                      You have used all your projects. Archive one to free a
+                      slot, or upgrade your plan.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* ============ AI Calls ============ */}
+              {aiCallQuota && (
+                <div className="prof-usage">
+                  <div className="prof-usage__head">
+                    <span className="prof-scheduled__label">AI calls</span>
+                    <span className="prof-mono prof-usage__count">
+                      {aiCallQuota.limit == null
+                        ? `${aiCallQuota.used} / ∞`
+                        : `${aiCallQuota.used} / ${aiCallQuota.limit}`}
+                    </span>
+                  </div>
+                  {aiCallQuota.limit != null && (
+                    <div
+                      className="prof-usage__bar"
+                      role="progressbar"
+                      aria-valuenow={aiCallQuota.used}
+                      aria-valuemin={0}
+                      aria-valuemax={aiCallQuota.limit}
+                    >
+                      <span
+                        className="prof-usage__fill"
+                        style={{ width: `${aiCallQuota.percent}%` }}
+                      />
+                    </div>
+                  )}
+                  <dl className="prof-usage__breakdown">
+                    <div className="prof-usage__row">
+                      <dt>
+                        <span className="material-symbols-outlined prof-icon-16">
+                          auto_awesome
+                        </span>
+                        Used this period
+                      </dt>
+                      <dd className="prof-mono">
+                        {aiCallQuota.limit == null
+                          ? `${aiCallQuota.used} calls · unlimited`
+                          : `${Math.max(0, aiCallQuota.limit - aiCallQuota.used)} remaining`}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+
+              {/* ============ Storage ============ */}
+              {storageQuota && (
+                <div className="prof-usage">
+                  <div className="prof-usage__head">
+                    <span className="prof-scheduled__label">Storage</span>
+                    <span className="prof-mono prof-usage__count">
+                      {storageQuota.limit == null
+                        ? `${storageQuota.usedMb} MB / ∞`
+                        : `${storageQuota.usedMb} / ${storageQuota.limit} MB`}
+                    </span>
+                  </div>
+                  {storageQuota.limit != null && (
+                    <div
+                      className="prof-usage__bar"
+                      role="progressbar"
+                      aria-valuenow={storageQuota.usedMb}
+                      aria-valuemin={0}
+                      aria-valuemax={storageQuota.limit}
+                    >
+                      <span
+                        className="prof-usage__fill"
+                        style={{ width: `${storageQuota.percent}%` }}
+                      />
+                    </div>
+                  )}
+                  <dl className="prof-usage__breakdown">
+                    <div className="prof-usage__row">
+                      <dt>
+                        <span className="material-symbols-outlined prof-icon-16">
+                          storage
+                        </span>
+                        Used
+                      </dt>
+                      <dd className="prof-mono">
+                        {storageQuota.limit == null
+                          ? `${storageQuota.usedMb} MB · unlimited`
+                          : `${Math.max(0, storageQuota.limit - storageQuota.usedMb)} MB remaining`}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              )}
+
               {/* Gói đang chờ (Scheduled) — khi mua gói mới trong khi gói cũ còn hạn */}
               {scheduled.length > 0 && (
                 <div className="prof-scheduled">
                   <span className="prof-scheduled__label">
-                    Gói đang chờ kích hoạt
+                    Plan waiting for activation
                   </span>
                   {scheduled.map((s) => (
                     <div key={s.id} className="prof-scheduled__item">
@@ -1014,15 +1278,16 @@ export function ProfilePage() {
                         event_repeat
                       </span>
                       <span className="prof-scheduled__name">
-                        {planNames[s.planId] ?? "Gói sắp tới"}
-                      </span>                      <span className="prof-mono prof-scheduled__date">
+                        {planNames[s.planId] ?? "Upcoming plan"}
+                      </span>
+                      <span className="prof-mono prof-scheduled__date">
                         {s.endAt ? fmtDate(s.endAt) : "—"}
                       </span>
                     </div>
                   ))}
                   <p className="prof-scheduled__hint">
-                    Gói mới sẽ tự chạy sau khi gói hiện tại hết hạn — không mất
-                    ngày đã trả.
+                    The new plan starts automatically after the current one
+                    expires — no paid day is lost.
                   </p>
                 </div>
               )}
@@ -1042,7 +1307,7 @@ export function ProfilePage() {
               {/* Hoá đơn gần nhất */}
               {invoices.length > 0 && (
                 <div className="prof-invoices">
-                  <span className="prof-scheduled__label">Hoá đơn gần đây</span>
+                  <span className="prof-scheduled__label">Recent invoices</span>
                   {invoices.slice(0, 3).map((inv) => (
                     <div key={inv.id} className="prof-invoice">
                       <span className="prof-mono prof-invoice__no">

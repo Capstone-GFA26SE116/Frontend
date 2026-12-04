@@ -24,7 +24,11 @@ import {
   type ProjectDto,
   type TaskDto,
 } from "../../lib/api-client";
-import { todayDateInputValue, validateNotPast } from "../../lib/date-validation";
+import { firstError, todayDateInputValue, validateNotAfter, validateNotPast } from "../../lib/date-validation";
+import {
+  ARCHIVED_PROJECT_NOTICE,
+  isArchivedStatus,
+} from "../../lib/archived-state";
 import {
   MILESTONE_STATUS_VALUES,
   milestoneStatusDescription,
@@ -149,6 +153,13 @@ function fmtDate(iso: string | null): string {
     month: "short",
     year: "numeric",
   });
+}
+
+/** `YYYY-MM-DD` từ một chuỗi ISO (dùng cho `max` của `<input type="date">`). */
+function toDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const s = iso.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
 }
 
 /** Ngày tương đối so với hôm nay: "in 5 days" / "3 days ago" / "today". */
@@ -284,6 +295,9 @@ export function MilestonesPage() {
   }, [projectId]);
 
   /* -------------------- Derived -------------------- */
+  /** Project đã archive → chỉ đọc (ẩn mọi nút ghi). */
+  const readOnly = isArchivedStatus(project?.status);
+
   const stats = useMemo(() => {
     const total = milestones.length;
     const active = milestones.filter(
@@ -382,8 +396,17 @@ export function MilestonesPage() {
       setFormError("Revision count phải là số nguyên ≥ 0.");
       return;
     }
-    // Hạn chót phải ở tương lai (không nhận ngày quá khứ).
-    const dateError = validateNotPast("Hạn chót", form.dueDate);
+    // Hạn chót phải ở tương lai (không nhận ngày quá khứ) và không được
+    // vượt quá deadline của project.
+    const dateError = firstError(
+      validateNotPast("Due date", form.dueDate),
+      validateNotAfter(
+        "Due date",
+        form.dueDate,
+        "project deadline",
+        project?.deadline ?? null,
+      ),
+    );
     if (dateError) {
       setFormError(dateError);
       return;
@@ -541,6 +564,8 @@ export function MilestonesPage() {
                 type="button"
                 className="ms-btn ms-btn--primary"
                 onClick={openCreate}
+                disabled={readOnly}
+                title={readOnly ? ARCHIVED_PROJECT_NOTICE : undefined}
               >
                 <span className="material-symbols-outlined ms-btn-icon ms-btn-icon--rotate">
                   add
@@ -569,6 +594,19 @@ export function MilestonesPage() {
             <span className="ms-header-meta-label">milestones</span>
           </div>
         </header>
+
+        {/* ⚠️ Project đã archive → chỉ đọc */}
+        {readOnly && (
+          <div className="ms-archived-banner" role="status">
+            <span className="material-symbols-outlined ms-archived-icon">
+              inventory_2
+            </span>
+            <div className="ms-archived-text">
+              <strong>Archived</strong>
+              <span>{ARCHIVED_PROJECT_NOTICE}</span>
+            </div>
+          </div>
+        )}
 
         {/* ================= KPI ================= */}
         <section className="ms-kpi" aria-label="Milestone overview">
@@ -669,6 +707,8 @@ export function MilestonesPage() {
               type="button"
               className="ms-btn ms-btn--primary"
               onClick={openCreate}
+              disabled={readOnly}
+              title={readOnly ? ARCHIVED_PROJECT_NOTICE : undefined}
             >
               <span className="material-symbols-outlined ms-btn-icon">add</span>
               <span>Tạo milestone</span>
@@ -707,6 +747,7 @@ export function MilestonesPage() {
                     setDeleting(m);
                     setDeleteError(null);
                   }}
+                  readOnly={readOnly}
                 />
               ))}
             </ol>
@@ -800,6 +841,7 @@ export function MilestonesPage() {
                       className="ms-input"
                       type="date"
                       min={todayDateInputValue()}
+                      max={project?.deadline ? toDateInputValue(project.deadline) : undefined}
                       value={form.dueDate}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, dueDate: e.target.value }))
@@ -1057,6 +1099,7 @@ function MilestoneRow({
   onToggle,
   onEdit,
   onDelete,
+  readOnly = false,
 }: {
   milestone: MilestoneDto;
   index: number;
@@ -1068,6 +1111,8 @@ function MilestoneRow({
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Project đã archive → ẩn nút sửa / xoá. */
+  readOnly?: boolean;
 }) {
   const tone = statusTone(milestone.status);
   const due = dueLabel(milestone.dueDate);
@@ -1140,24 +1185,28 @@ function MilestoneRow({
             >
               <span className="material-symbols-outlined">account_tree</span>
             </button>
-            <button
-              type="button"
-              className="ms-icon-btn"
-              onClick={onEdit}
-              title="Sửa milestone"
-              aria-label={`Edit ${milestone.name}`}
-            >
-              <span className="material-symbols-outlined">edit</span>
-            </button>
-            <button
-              type="button"
-              className="ms-icon-btn ms-icon-btn--danger"
-              onClick={onDelete}
-              title="Xoá milestone"
-              aria-label={`Delete ${milestone.name}`}
-            >
-              <span className="material-symbols-outlined">delete</span>
-            </button>
+            {!readOnly && (
+              <button
+                type="button"
+                className="ms-icon-btn"
+                onClick={onEdit}
+                title="Sửa milestone"
+                aria-label={`Edit ${milestone.name}`}
+              >
+                <span className="material-symbols-outlined">edit</span>
+              </button>
+            )}
+            {!readOnly && (
+              <button
+                type="button"
+                className="ms-icon-btn ms-icon-btn--danger"
+                onClick={onDelete}
+                title="Xoá milestone"
+                aria-label={`Delete ${milestone.name}`}
+              >
+                <span className="material-symbols-outlined">delete</span>
+              </button>
+            )}
           </div>
         </div>
 

@@ -23,6 +23,7 @@ import {
   MIN_ESTIMATED_MINUTES,
   validateEstimatedMinutes,
 } from "../../lib/minutes-validation";
+import { firstError, validateNotAfter, validateNotPast } from "../../lib/date-validation";
 import { GroupErrorDialog } from "./GroupErrorDialog";
 import { GroupInviteModal } from "./GroupInviteModal";
 import { GroupScheduleSlots } from "./GroupScheduleSlots";
@@ -51,6 +52,11 @@ import {
   toGroupErrorDetails,
   toGroupErrorView,
 } from "./group-errors";
+import {
+  ARCHIVE_GROUP_CONFIRM,
+  ARCHIVED_GROUP_NOTICE,
+  isArchivedErrorMessage,
+} from "../../lib/archived-state";
 import {
   archiveGroup,
   createGroupComment,
@@ -448,6 +454,17 @@ export function GroupDetailPage() {
   );
 
   /**
+   * Nạp lại thông tin nhóm (không đụng tới loading state của page).
+   *
+   * Dùng khi BE báo "archived" để đồng bộ trạng thái read-only.
+   */
+  const reloadGroup = useCallback(async () => {
+    if (!groupId) return;
+    const res = await getGroup(groupId);
+    if (res.ok) setGroup(res.data);
+  }, [groupId]);
+
+  /**
    * Đổi lỗi API thành hộp thoại dễ hiểu.
    *
    * @param action Động từ ngắn mô tả thao tác, VD: "assign this task".
@@ -455,6 +472,16 @@ export function GroupDetailPage() {
   const showApiError = useCallback(
     (res: { ok: false } & Record<string, unknown>, action?: string) => {
       const err = res as ApiErr;
+      const raw = rawServerMessage(err, undefined);
+      /*
+       * ⚠️ Backend từ chối ghi với message "Nhóm đã được lưu trữ, chỉ xem được"
+       * khi nhóm vừa bị archive ở tab khác → reload để đồng bộ read-only.
+       */
+      if (isArchivedErrorMessage(raw)) {
+        void reloadGroup();
+        toast.info("Group archived", ARCHIVED_GROUP_NOTICE);
+        return;
+      }
       const view = toGroupErrorView(err, undefined, { action });
       setErrorDialog({
         view,
@@ -462,12 +489,12 @@ export function GroupDetailPage() {
           formatDate: fmtGroupDateTime,
           formatMinutes: fmtMinutes,
         }),
-        raw: rawServerMessage(err, undefined),
+        raw,
       });
       // Lỗi luôn có 1 popup: toast ở giữa màn hình + hộp thoại chi tiết.
       toast.error(view.title, view.message);
     },
-    [toast],
+    [reloadGroup, toast],
   );
 
   /**
@@ -1260,6 +1287,20 @@ export function GroupDetailPage() {
       return;
     }
     setMsFormError(null);
+    // Hạn chót milestone không được vượt quá deadline của nhóm.
+    const dueError = firstError(
+      validateNotPast("Due date", msForm.dueDate),
+      validateNotAfter(
+        "Due date",
+        msForm.dueDate,
+        "group deadline",
+        group?.deadline ?? null,
+      ),
+    );
+    if (dueError) {
+      showFormError(setMsFormError, dueError);
+      return;
+    }
     setBusy(true);
     const res = await createGroupMilestone(group.id, {
       name,
@@ -1350,6 +1391,21 @@ export function GroupDetailPage() {
       return;
     }
     setMsEditFormError(null);
+
+    // Hạn chót milestone không được vượt quá deadline của nhóm.
+    const dueError = firstError(
+      validateNotPast("Due date", msEditForm.dueDate),
+      validateNotAfter(
+        "Due date",
+        msEditForm.dueDate,
+        "group deadline",
+        group?.deadline ?? null,
+      ),
+    );
+    if (dueError) {
+      showFormError(setMsEditFormError, dueError);
+      return;
+    }
 
     /* Hết form đã validate → hỏi xác nhận TRƯỚC khi lưu. */
     const target = msEditTarget;
@@ -1978,6 +2034,31 @@ export function GroupDetailPage() {
             )}
           </div>
         </header>
+
+        {/* ⚠️ Nhóm đã archive → chỉ đọc */}
+        {archived && (
+          <div className="gdt-archived-banner" role="status">
+            <span className="material-symbols-outlined gdt-archived-icon">
+              inventory_2
+            </span>
+            <div className="gdt-archived-text">
+              <strong>Archived</strong>
+              <span>{ARCHIVED_GROUP_NOTICE}</span>
+            </div>
+            {leader && (
+              <button
+                type="button"
+                className="gdt-btn gdt-btn--ghost gdt-btn--sm"
+                onClick={() => void handleRestore()}
+              >
+                <span className="material-symbols-outlined gdt-btn-icon">
+                  unarchive
+                </span>
+                <span>Restore</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* ================= Tiến độ ================= */}
         {progress && (
@@ -3861,6 +3942,7 @@ export function GroupDetailPage() {
                     id="gdt-f-ms-due"
                     type="date"
                     className="gdt-input"
+                    max={group?.deadline ? toDateInput(group.deadline) : undefined}
                     value={msForm.dueDate}
                     onChange={(e) =>
                       setMsForm((f) => ({ ...f, dueDate: e.target.value }))
@@ -3993,6 +4075,7 @@ export function GroupDetailPage() {
                     id="gdt-f-ms-edit-due"
                     type="date"
                     className="gdt-input"
+                    max={group?.deadline ? toDateInput(group.deadline) : undefined}
                     value={msEditForm.dueDate}
                     onChange={(e) =>
                       setMsEditForm((f) => ({ ...f, dueDate: e.target.value }))
@@ -4672,9 +4755,9 @@ function confirmMessage(action: ConfirmAction): string {
     case "leaveGroup":
       return "You'll lose access to this group and all of its work. You can be invited back later.";
     case "archiveGroup":
-      return "Archiving hides the group from active lists. Its tasks and history are kept, and you can restore it later.";
+      return ARCHIVE_GROUP_CONFIRM;
     case "restoreGroup":
-      return "Restoring makes this group active again for everyone.";
+      return "Restoring makes this group active again for everyone. Cancelled schedules and requests are not reactivated — you will need to schedule them again.";
     case "cancelSlot":
       return `The time slot on ${action.taskTitle} (${fmtGroupDateTime(action.startTime)} → ${fmtGroupDateTime(action.endTime)}) will be cancelled. This can't be undone.`;
     case "saveEdit":

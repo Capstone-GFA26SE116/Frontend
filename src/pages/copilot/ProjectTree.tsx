@@ -190,17 +190,17 @@ export function ProjectTree(props: ProjectTreeProps) {
   }
 
   return (
-    <aside className="aic-right" aria-label="Thông tin dự án">
+    <aside className="aic-right" aria-label="Project information">
       {/* ============ Đầu cột ============ */}
       <header className="aic-right__head">
         <div className="aic-right__title-row">
-          <h2 className="aic-right__title">{project?.name ?? "Dự án"}</h2>
+          <h2 className="aic-right__title">{project?.name ?? "Project"}</h2>
           <button
             type="button"
             className="aic-icon-btn"
             onClick={onEditProject}
-            aria-label="Sửa dự án"
-            title="Sửa dự án"
+            aria-label="Edit project"
+            title="Edit project"
           >
             <span className="material-symbols-outlined">edit</span>
           </button>
@@ -208,11 +208,11 @@ export function ProjectTree(props: ProjectTreeProps) {
 
         <div className="aic-right__meta">
           {project?.clientName && (
-            <span className="aic-right__client">Khách: {project.clientName}</span>
+            <span className="aic-right__client">Client: {project.clientName}</span>
           )}
           {project?.deadline && (
             <span className="aic-right__deadline">
-              Hạn: {fmtShortDate(project.deadline)}
+              Due: {fmtShortDate(project.deadline)}
             </span>
           )}
         </div>
@@ -226,8 +226,8 @@ export function ProjectTree(props: ProjectTreeProps) {
             />
           </div>
           <span className="aic-progress__label">
-            {progress.done}/{progress.total} việc xong · {progress.milestones}{" "}
-            cột mốc
+            {progress.done}/{progress.total} tasks done · {progress.milestones}{" "}
+            milestones
           </span>
         </div>
       </header>
@@ -245,7 +245,7 @@ export function ProjectTree(props: ProjectTreeProps) {
         {draftMilestoneTitles.length > 0 && (
           <div className="aic-draftbox">
             <span className="aic-draftbox__title">
-              Bản nháp của AI — chưa áp dụng
+              AI draft — not applied yet
             </span>
             <ul>
               {draftMilestoneTitles.map((t, i) => (
@@ -265,11 +265,11 @@ export function ProjectTree(props: ProjectTreeProps) {
           disabled={loading || !project}
         >
           <span className="material-symbols-outlined">add</span>
-          Cột mốc
+          Milestone
         </button>
         {pending?.kind === "add" && pending.parentId === "project" && (
           <InlineEditor
-            label="Tên cột mốc"
+            label="Milestone name"
             maxLength={150}
             onSave={(name) => finishEdit(onAddMilestone(name))}
             onCancel={() => setPending(null)}
@@ -280,7 +280,7 @@ export function ProjectTree(props: ProjectTreeProps) {
           <div
             className="aic-right__skeleton"
             role="status"
-            aria-label="Đang tải cấu trúc dự án"
+            aria-label="Loading the project structure"
           >
             {Array.from({ length: 6 }).map((_, i) => (
               <span key={i} className="aic-right__skel-line" />
@@ -290,7 +290,7 @@ export function ProjectTree(props: ProjectTreeProps) {
           <div className="aic-right__state">
             <span className="material-symbols-outlined">account_tree</span>
             <p>
-              Chưa có cột mốc nào. Bạn có thể thêm cột mốc hoặc tạo bản nháp với AI.
+              No milestones yet. You can add a milestone or create a draft with AI.
             </p>
           </div>
         ) : (
@@ -329,7 +329,7 @@ export function ProjectTree(props: ProjectTreeProps) {
             {/* Task chưa có cột mốc */}
             {orphanTasks.length > 0 && (
               <section className="aic-tree__orphan">
-                <h3 className="aic-tree__orphan-title">Chưa gán cột mốc · {orphanTasks.length} việc</h3>
+                <h3 className="aic-tree__orphan-title">No milestone · {orphanTasks.length} tasks</h3>
                 {orphanTasks.map((t) => (
                   <TaskNode
                     key={t.id}
@@ -420,16 +420,16 @@ function MilestoneNode({
       {/* --- Dòng cột mốc --- */}
       {deleting ? (
         <ConfirmDelete
-          label={`cột mốc "${milestone.name}"`}
+          label={`milestone "${milestone.name}"`}
           message={tasks.length
-            ? `${tasks.length} việc trong cột mốc sẽ chuyển sang “Chưa gán cột mốc”.`
-            : "Cột mốc sẽ bị xóa khỏi dự án."}
+            ? `${tasks.length} tasks in this milestone will move to "No milestone".`
+            : "The milestone will be removed from the project."}
           onConfirm={() => onDelete(msId)}
           onCancel={onCancelEdit}
         />
       ) : renaming ? (
         <InlineEditor
-          label="Tên cột mốc"
+          label="Milestone name"
           maxLength={150}
           initial={milestone.name}
           onSave={(name) => onSaveName(msId, name)}
@@ -441,7 +441,7 @@ function MilestoneNode({
             type="button"
             className="aic-node__caret"
             onClick={onToggleMs}
-            aria-label={open ? "Thu gọn" : "Mở rộng"}
+            aria-label={open ? "Collapse" : "Expand"}
             aria-expanded={open}
           >
             <span className="material-symbols-outlined">
@@ -452,7 +452,7 @@ function MilestoneNode({
           <span className="aic-node__title">{milestone.name}</span>
 
           <span className="aic-node__meta">
-            hạn {fmtShortDate(milestone.dueDate)} · {tasks.length} việc
+            due {fmtShortDate(milestone.dueDate)} · {tasks.length} tasks
           </span>
 
           <span className="aic-node__acts">
@@ -460,8 +460,8 @@ function MilestoneNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs"
               onClick={() => onAddTask(milestone.id)}
-              aria-label="Thêm việc"
-              title="Thêm việc"
+              aria-label="Add task"
+              title="Add task"
             >
               <span className="material-symbols-outlined">add</span>
             </button>
@@ -469,8 +469,8 @@ function MilestoneNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs"
               onClick={() => onRename(msId)}
-              aria-label="Sửa cột mốc"
-              title="Sửa"
+              aria-label="Edit milestone"
+              title="Edit"
             >
               <span className="material-symbols-outlined">edit</span>
             </button>
@@ -478,8 +478,8 @@ function MilestoneNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs aic-icon-btn--danger"
               onClick={() => onRequestDelete(msId)}
-              aria-label="Xoá cột mốc"
-              title="Xoá"
+              aria-label="Delete milestone"
+              title="Delete"
             >
               <span className="material-symbols-outlined">delete</span>
             </button>
@@ -513,7 +513,7 @@ function MilestoneNode({
 
           {adding && (
             <InlineEditor
-              label="Tên việc"
+              label="Task name"
               taskDeadline={defaultDeadline ?? ""}
               onSave={(title, minutes, deadline, domainId) => onSaveTask(milestone.id, {
                 title,
@@ -578,14 +578,14 @@ function TaskNode({
     <div className="aic-node aic-node--task">
       {deleting ? (
         <ConfirmDelete
-          label={`việc "${task.title}"`}
-          message="Việc, các việc con và khung giờ liên quan có thể bị xóa khỏi dự án. Bạn không thể hoàn tác thao tác này."
+          label={`task "${task.title}"`}
+          message="The task, its subtasks and related time slots may be removed from the project. This cannot be undone."
           onConfirm={() => onDelete(task.id)}
           onCancel={onCancelEdit}
         />
       ) : renaming ? (
         <InlineEditor
-          label="Tên việc"
+          label="Task name"
           initial={task.title}
           onSave={(title) => onSaveName(task.id, title)}
           onCancel={onCancelEdit}
@@ -597,7 +597,7 @@ function TaskNode({
               type="button"
               className="aic-node__caret"
               onClick={onToggle}
-              aria-label={open ? "Thu gọn" : "Mở rộng"}
+              aria-label={open ? "Collapse" : "Expand"}
               aria-expanded={open}
             >
               <span className="material-symbols-outlined">
@@ -613,7 +613,7 @@ function TaskNode({
               type="checkbox"
               checked={done}
               onChange={() => onToggleDone(task)}
-              aria-label={`Đánh dấu "${task.title}" hoàn thành`}
+              aria-label={`Mark "${task.title}" as done`}
             />
             <span className="material-symbols-outlined">
               {done ? "check_box" : "check_box_outline_blank"}
@@ -621,11 +621,11 @@ function TaskNode({
           </label>
 
           <span className="aic-node__title">{task.title}</span>
-          {recentlyAdded && <span className="pc-recent-task">Mới</span>}
+          {recentlyAdded && <span className="pc-recent-task">New</span>}
 
           <span className="aic-node__meta">
             {fmtDuration(task.estimatedMinutes)}
-            {subtasks.length > 0 && ` · ${subtasks.length} con`}
+            {subtasks.length > 0 && ` · ${subtasks.length} subtasks`}
           </span>
 
           <span className="aic-node__acts">
@@ -633,8 +633,8 @@ function TaskNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs"
               onClick={() => onAddSubtask(task.id)}
-              aria-label="Thêm việc con"
-              title="Thêm việc con"
+              aria-label="Add subtask"
+              title="Add subtask"
             >
               <span className="material-symbols-outlined">add</span>
             </button>
@@ -642,8 +642,8 @@ function TaskNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs"
               onClick={() => onRename(task.id)}
-              aria-label="Sửa việc"
-              title="Sửa"
+              aria-label="Edit task"
+              title="Edit"
             >
               <span className="material-symbols-outlined">edit</span>
             </button>
@@ -651,8 +651,8 @@ function TaskNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs aic-icon-btn--danger"
               onClick={() => onRequestDelete(task.id)}
-              aria-label="Xoá việc"
-              title="Xoá"
+              aria-label="Delete task"
+              title="Delete"
             >
               <span className="material-symbols-outlined">delete</span>
             </button>
@@ -680,7 +680,7 @@ function TaskNode({
 
           {adding && (
             <InlineEditor
-              label="Tên việc con"
+              label="Subtask name"
               needsMinutes
               onSave={(title, minutes) => onSaveSubtask(task.id, title, minutes)}
               onCancel={onCancelEdit}
@@ -722,14 +722,14 @@ function SubtaskNode({
     <div className="aic-node aic-node--sub">
       {deleting ? (
         <ConfirmDelete
-          label={`việc con "${subtask.title}"`}
-          message="Việc con và khung giờ liên quan có thể bị xóa. Bạn không thể hoàn tác thao tác này."
+          label={`subtask "${subtask.title}"`}
+          message="The subtask and its related time slots may be removed. This cannot be undone."
           onConfirm={() => onDelete(id)}
           onCancel={onCancelEdit}
         />
       ) : renaming ? (
         <InlineEditor
-          label="Tên việc con"
+          label="Subtask name"
           initial={subtask.title}
           onSave={(title) => onSaveName(id, title)}
           onCancel={onCancelEdit}
@@ -748,8 +748,8 @@ function SubtaskNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs"
               onClick={() => onRename(id)}
-              aria-label="Sửa việc con"
-              title="Sửa"
+              aria-label="Edit subtask"
+              title="Edit"
             >
               <span className="material-symbols-outlined">edit</span>
             </button>
@@ -757,8 +757,8 @@ function SubtaskNode({
               type="button"
               className="aic-icon-btn aic-icon-btn--xs aic-icon-btn--danger"
               onClick={() => onRequestDelete(id)}
-              aria-label="Xoá việc con"
-              title="Xoá"
+              aria-label="Delete subtask"
+              title="Delete"
             >
               <span className="material-symbols-outlined">delete</span>
             </button>
@@ -816,7 +816,7 @@ function InlineEditor({
     if (submitted.current || !title.trim() || (creatingTask && (!deadline || !domainId))) return;
     // Deadline phải ở tương lai (không nhận ngày quá khứ).
     if (creatingTask) {
-      const err = validateNotPast("Hạn hoàn thành", deadline);
+      const err = validateNotPast("Due date", deadline);
       if (err) {
         setDateError(err);
         return;
@@ -824,7 +824,7 @@ function InlineEditor({
     }
     // Số phút tối thiểu 10 (xem `minutes-validation.ts`).
     if (showMinutes) {
-      const minutesError = validateEstimatedMinutes("Thời lượng (phút)", minutes);
+      const minutesError = validateEstimatedMinutes("Duration (minutes)", minutes);
       if (minutesError) {
         setDateError(minutesError);
         return;
@@ -862,7 +862,7 @@ function InlineEditor({
         </label>
         {showMinutes && (
           <label>
-            Thời lượng (phút)
+            Duration (minutes)
             <input className="aic-node__input" type="number" min={MIN_ESTIMATED_MINUTES} max={2147483647} step={1}
               value={minutes} required onChange={(event) => setMinutes(event.target.value)} />
           </label>
@@ -870,7 +870,7 @@ function InlineEditor({
         {creatingTask && (
           <>
             <label>
-              Hạn hoàn thành
+              Due date
               <input className="aic-node__input" type="date" value={deadline} required
                 min={todayDateInputValue()}
                 onChange={(event) => {
@@ -879,10 +879,10 @@ function InlineEditor({
                 }} />
             </label>
             <label>
-              Lĩnh vực
+              Domain
               <select className="aic-node__input" value={domainId} required
                 disabled={!domains?.length} onChange={(event) => setDomainId(event.target.value)}>
-                <option value="">{domains || domainError ? "Chọn lĩnh vực" : "Đang tải lĩnh vực…"}</option>
+                <option value="">{domains || domainError ? "Choose a domain" : "Loading domains…"}</option>
                 {domains?.map((domain) => <option key={domain.id} value={domain.id}>{domain.name}</option>)}
               </select>
             </label>
@@ -891,19 +891,19 @@ function InlineEditor({
                 setDomainError(false);
                 setDomainRequest((count) => count + 1);
               }}>
-                Tải lại lĩnh vực
+                Reload domains
               </button>
             )}
-            {domains?.length === 0 && <span>Chưa có lĩnh vực để chọn.</span>}
+            {domains?.length === 0 && <span>No domains available to choose from.</span>}
           </>
         )}
         {dateError && <span className="aic-node__editor-error">{dateError}</span>}
         <div className="aic-node__editor-actions">
           <button type="submit" className="aic-btn aic-btn--tiny aic-btn--primary"
             disabled={!title.trim() || (creatingTask && !domainId)}>
-            {busy ? "Đang lưu…" : "Lưu"}
+            {busy ? "Saving…" : "Save"}
           </button>
-          <button type="button" className="aic-btn aic-btn--tiny" onClick={onCancel}>Hủy</button>
+          <button type="button" className="aic-btn aic-btn--tiny" onClick={onCancel}>Cancel</button>
         </div>
       </fieldset>
     </form>
@@ -937,7 +937,7 @@ function ConfirmDelete({
       setBusy(false);
     }
   }
-  return <ConfirmDialog open title={`Xóa ${label}?`} message={message}
-    confirmLabel="Xóa" cancelLabel="Hủy" busy={busy}
+  return <ConfirmDialog open title={`Delete ${label}?`} message={message}
+    confirmLabel="Delete" cancelLabel="Cancel" busy={busy}
     onConfirm={() => void confirm()} onCancel={onCancel} />;
 }

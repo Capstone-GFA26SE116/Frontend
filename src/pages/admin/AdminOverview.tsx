@@ -18,30 +18,30 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang tổng quan quản trị.
+ * Admin overview page.
  *
- * Gom số liệu từ:
- *   - GET /api/admin/revenue      → doanh thu 30 ngày gần nhất
- *   - GET /api/admin/users        → tổng user (pageSize=1, đọc totalCount)
- *   - GET /api/subscription-plans → số gói đang bán / đã tắt
+ * Aggregates metrics from:
+ *   - GET /api/admin/revenue      → revenue over the last 30 days
+ *   - GET /api/admin/users        → user total (pageSize=1, read totalCount)
+ *   - GET /api/subscription-plans → number of active / disabled plans
  */
 
-const VND = new Intl.NumberFormat("vi-VN");
+const VND = new Intl.NumberFormat("en-US");
 
 function formatVnd(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
-  return `${VND.format(value)} đ`;
+  return `${VND.format(value)} VND`;
 }
 
 function formatShortVnd(value: number): string {
   if (Math.abs(value) >= 1000000000) {
-    return `${(value / 1000000000).toFixed(1).replace(/\.0$/, "")} tỷ`;
+    return `${(value / 1000000000).toFixed(1).replace(/\.0$/, "")}B`;
   }
   if (Math.abs(value) >= 1000000) {
-    return `${(value / 1000000).toFixed(1).replace(/\.0$/, "")} tr`;
+    return `${(value / 1000000).toFixed(1).replace(/\.0$/, "")}M`;
   }
   if (Math.abs(value) >= 1000) {
-    return `${(value / 1000).toFixed(1).replace(/\.0$/, "")} ng`;
+    return `${(value / 1000).toFixed(1).replace(/\.0$/, "")}K`;
   }
   return VND.format(value);
 }
@@ -50,7 +50,7 @@ function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("vi-VN", {
+  return d.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -63,8 +63,8 @@ export function AdminOverview() {
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   /**
-   * Gom 3 nguồn dữ liệu vào 1 payload để hook chỉ gọi 1 lần.
-   * setState diễn ra sau `await` → không vi phạm `react-hooks/set-state-in-effect`.
+   * Merge 3 data sources into one payload so the hook only runs once.
+   * setState happens after `await` → no `react-hooks/set-state-in-effect` violation.
    */
   const { data, loading, error, reload } = useAdminLoad(
     async () => {
@@ -82,7 +82,7 @@ export function AdminOverview() {
           ? (revRes.error ??
             planRes.error ??
             userRes.error ??
-            "Không tải được dữ liệu.")
+            "Could not load the data.")
           : undefined,
         data: {
           revenue: revRes.ok ? revRes.data : null,
@@ -129,7 +129,7 @@ export function AdminOverview() {
   if (loading) {
     return (
       <div className="adm-page">
-        <AdminLoading label="Đang tải số liệu quản trị…" />
+        <AdminLoading label="Loading admin metrics…" />
       </div>
     );
   }
@@ -148,11 +148,11 @@ export function AdminOverview() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">TỔNG QUAN HỆ THỐNG</span>
-          <h1 className="adm-page-title">Bảng điều khiển quản trị</h1>
+          <span className="adm-eyebrow">SYSTEM OVERVIEW</span>
+          <h1 className="adm-page-title">Admin dashboard</h1>
           <p className="adm-page-sub">
-            Số liệu doanh thu 30 ngày gần nhất, quy mô người dùng và trạng thái các
-            gói đăng ký.
+            Revenue over the last 30 days, user scale and the status of the
+            subscription plans.
           </p>
         </div>
         <div className="adm-page-head__actions">
@@ -160,7 +160,7 @@ export function AdminOverview() {
             <span className="material-symbols-outlined" aria-hidden="true">
               monitoring
             </span>
-            Báo cáo doanh thu
+            Revenue report
           </Link>
           <button
             type="button"
@@ -170,39 +170,39 @@ export function AdminOverview() {
               setToast({
                 visible: true,
                 tone: "info",
-                message: "Đang làm mới số liệu…",
+                message: "Refreshing metrics…",
               });
             }}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               refresh
             </span>
-            Làm mới
+            Refresh
           </button>
         </div>
       </div>
 
-      <section className="adm-kpi-grid" aria-label="Chỉ số chính">
+      <section className="adm-kpi-grid" aria-label="Key metrics">
         <article className="adm-kpi adm-kpi--accent">
           <span className="adm-kpi__label">Doanh thu</span>
           <strong className="adm-kpi__value adm-mono">
             {formatShortVnd(totals?.grossRevenue ?? 0)}
           </strong>
-          <span className="adm-kpi__foot">Tổng tiền giao dịch thành công</span>
+          <span className="adm-kpi__foot">Total value of successful transactions</span>
         </article>
 
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Giao dịch thành công</span>
+          <span className="adm-kpi__label">Successful transactions</span>
           <strong className="adm-kpi__value adm-mono">
             {totals?.succeededTransactions ?? 0}
           </strong>
           <span className="adm-kpi__foot">
-            Giá trị đơn TB {formatVnd(totals?.averageOrderValue ?? 0)}
+            Average order value {formatVnd(totals?.averageOrderValue ?? 0)}
           </span>
         </article>
 
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Người dùng</span>
+          <span className="adm-kpi__label">User</span>
           <strong className="adm-kpi__value adm-mono">
             {activeUserCount ?? userCount ?? 0}
           </strong>
@@ -210,26 +210,26 @@ export function AdminOverview() {
             {userCount !== null &&
             activeUserCount !== null &&
             userCount !== activeUserCount
-              ? `${userCount - activeUserCount} tài khoản bị khoá`
-              : "Tài khoản đang hoạt động"}
+              ? `${userCount - activeUserCount} locked accounts`
+              : "Active accounts"}
           </span>
         </article>
 
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Người dùng trả phí mới</span>
+          <span className="adm-kpi__label">New paying users</span>
           <strong className="adm-kpi__value adm-mono">
             {totals?.newPayingUsers ?? 0}
           </strong>
           <span className="adm-kpi__foot">
-            {totals?.invoicesIssued ?? 0} hoá đơn đã phát hành
+            {totals?.invoicesIssued ?? 0} invoices issued
           </span>
         </article>
 
         <article className="adm-kpi">
-          <span className="adm-kpi__label">Gói đang bán</span>
+          <span className="adm-kpi__label">Plans on sale</span>
           <strong className="adm-kpi__value adm-mono">{planStats.active.length}</strong>
           <span className="adm-kpi__foot">
-            {planStats.inactive.length} gói đã tắt · TB {formatVnd(planStats.avgPrice)}
+            {planStats.inactive.length} disabled plans · TB {formatVnd(planStats.avgPrice)}
           </span>
         </article>
       </section>
@@ -238,11 +238,11 @@ export function AdminOverview() {
         <article className="adm-card">
           <header className="adm-card__head">
             <div>
-              <span className="adm-eyebrow">DOANH THU THEO GÓI</span>
-              <h2 className="adm-card__title">Phân bổ doanh thu</h2>
+              <span className="adm-eyebrow">REVENUE BY PLAN</span>
+              <h2 className="adm-card__title">Revenue breakdown</h2>
             </div>
             <Link to="/admin/revenue" className="adm-btn adm-btn--ghost adm-btn--sm">
-              Chi tiết
+              Details
               <span className="material-symbols-outlined" aria-hidden="true">
                 arrow_forward
               </span>
@@ -252,8 +252,8 @@ export function AdminOverview() {
           {topPlans.length === 0 ? (
             <AdminEmptyState
               icon="monitoring"
-              title="Chưa có doanh thu trong kỳ"
-              hint="Chuyển sang trang Doanh thu để xem chi tiết theo ngày hoặc tháng."
+              title="No revenue in this period"
+              hint="Open the Revenue page for daily or monthly details."
             />
           ) : (
             <ul className="adm-barlist">
@@ -274,7 +274,7 @@ export function AdminOverview() {
                     />
                   </div>
                   <div className="adm-barlist__foot">
-                    <span className="adm-mono">{row.transactions} giao dịch</span>
+                    <span className="adm-mono">{row.transactions} transactions</span>
                     <span className="adm-mono">{row.share.toFixed(1)}%</span>
                   </div>
                 </li>
@@ -286,8 +286,8 @@ export function AdminOverview() {
         <article className="adm-card">
           <header className="adm-card__head">
             <div>
-              <span className="adm-eyebrow">GIAO DỊCH THEO TRẠNG THÁI</span>
-              <h2 className="adm-card__title">Phân bổ trạng thái</h2>
+              <span className="adm-eyebrow">TRANSACTIONS BY STATUS</span>
+              <h2 className="adm-card__title">Status breakdown</h2>
             </div>
           </header>
 
@@ -313,20 +313,20 @@ export function AdminOverview() {
               ))}
             </ul>
           ) : (
-            <AdminEmptyState icon="receipt_long" title="Chưa có giao dịch nào" />
+            <AdminEmptyState icon="receipt_long" title="No transactions yet" />
           )}
 
           <div className="adm-card__divider" />
 
           <div className="adm-meta-list">
             <div className="adm-meta-row">
-              <span className="adm-meta-row__label">Kỳ báo cáo</span>
+              <span className="adm-meta-row__label">Reporting period</span>
               <span className="adm-meta-row__value adm-mono">
                 {formatDate(revenue?.from)} → {formatDate(revenue?.to)}
               </span>
             </div>
             <div className="adm-meta-row">
-              <span className="adm-meta-row__label">Hoá đơn phát hành</span>
+              <span className="adm-meta-row__label">Invoices issued</span>
               <span className="adm-meta-row__value adm-mono">
                 {totals?.invoicesIssued ?? 0}
               </span>
@@ -338,11 +338,11 @@ export function AdminOverview() {
       <section className="adm-card">
         <header className="adm-card__head">
           <div>
-            <span className="adm-eyebrow">GÓI ĐĂNG KÝ</span>
-            <h2 className="adm-card__title">Gói trong hệ thống</h2>
+            <span className="adm-eyebrow">SUBSCRIPTION PLANS</span>
+            <h2 className="adm-card__title">Plans in the system</h2>
           </div>
           <Link to="/admin/plans" className="adm-btn adm-btn--outline adm-btn--sm">
-            Quản lý gói
+            Manage plans
             <span className="material-symbols-outlined" aria-hidden="true">
               arrow_forward
             </span>
@@ -352,20 +352,20 @@ export function AdminOverview() {
         {plans.length === 0 ? (
           <AdminEmptyState
             icon="workspace_premium"
-            title="Chưa có gói đăng ký"
-            hint="Tạo gói đầu tiên để người dùng có thể nâng cấp."
+            title="No subscription plans yet"
+            hint="Create the first plan so users can upgrade."
           />
         ) : (
           <div className="adm-table-wrap">
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th scope="col">Tên gói</th>
-                  <th scope="col" className="adm-table__num">Giá</th>
-                  <th scope="col" className="adm-table__num">Thời hạn</th>
-                  <th scope="col" className="adm-table__num">Dự án</th>
+                  <th scope="col">Plan name</th>
+                  <th scope="col" className="adm-table__num">Price</th>
+                  <th scope="col" className="adm-table__num">Duration</th>
+                  <th scope="col" className="adm-table__num">Projects</th>
                   <th scope="col" className="adm-table__num">AI calls</th>
-                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -375,14 +375,14 @@ export function AdminOverview() {
                       <span className="adm-table__strong">{plan.name}</span>
                     </td>
                     <td className="adm-table__num adm-mono">
-                      {plan.price === 0 ? "Miễn phí" : formatVnd(plan.price)}
+                      {plan.price === 0 ? "Free" : formatVnd(plan.price)}
                     </td>
-                    <td className="adm-table__num adm-mono">{plan.durationDays} ngày</td>
+                    <td className="adm-table__num adm-mono">{plan.durationDays} days</td>
                     <td className="adm-table__num adm-mono">{plan.projectLimit ?? "∞"}</td>
                     <td className="adm-table__num adm-mono">{plan.aiCallLimit ?? "∞"}</td>
                     <td>
                       <AdminPill tone={plan.isActive ? "success" : "neutral"}>
-                        {plan.isActive ? "Đang bán" : "Đã tắt"}
+                        {plan.isActive ? "On sale" : "Disabled"}
                       </AdminPill>
                     </td>
                   </tr>

@@ -849,7 +849,7 @@ export function demoMatch(method: string, path: string): DemoMatch {
         userId: DEMO_USER_ID,
         email: "demo@metanoia.app",
         fullName: "Demo User",
-        role: "User",
+        role: "Freelancer",
         avatarUrl: null,
         onboardingCompleted: true,
       },

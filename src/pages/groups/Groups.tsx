@@ -2,7 +2,12 @@
 import { Link } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import { useCenterToast } from "../../components/useCenterToast";
-import type { ApiErr } from "../../lib/api-client";
+import {
+  getMyUsage,
+  isProjectQuotaReached,
+  type ApiErr,
+  type MyUsageDto,
+} from "../../lib/api-client";
 import {
   acceptGroupInvitation,
   createGroup,
@@ -63,6 +68,8 @@ export function GroupsPage() {
   const [error, setError] = useState<string | null>(null);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [search, setSearch] = useState("");
+  /** Usage gói hiện tại — dùng để chặn tạo mới khi hết hạn mức. */
+  const [usage, setUsage] = useState<MyUsageDto | null>(null);
 
   /* ---------- Lời mời gửi tới tôi ---------- */
   const [myInvitations, setMyInvitations] = useState<GroupInvitationDto[]>([]);
@@ -140,6 +147,24 @@ export function GroupsPage() {
     void loadMyInvitations();
   }, [loadMyInvitations]);
 
+  /**
+   * Nạp lại usage gói (`GET /api/me/usage`).
+   *
+   * Gọi lại sau khi tạo nhóm vì số nhóm đang dùng thay đổi.
+   */
+  const refreshUsage = useCallback(async () => {
+    const res = await getMyUsage();
+    if (res.ok) setUsage(res.data);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetch pattern
+    void refreshUsage();
+  }, [refreshUsage]);
+
+  /** Đã chạm hạn mức số project/nhóm theo gói chưa? */
+  const quotaReached = isProjectQuotaReached(usage);
+
   /* ---------- Lọc + tìm kiếm ---------- */
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -155,6 +180,18 @@ export function GroupsPage() {
   /* ---------- Tạo nhóm ---------- */
   async function handleCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    /*
+     * Hạn mức số project/nhóm theo gói đang dùng.
+     *
+     * Backend vẫn là nơi quyết định cuối cùng — ta chỉ chặn sớm để user
+     * không điền cả form rồi mới nhận lỗi.
+     */
+    if (quotaReached) {
+      setFormError(
+        "You have reached your plan's project limit. Archive a project or upgrade your plan to create more.",
+      );
+      return;
+    }
     const name = form.name.trim();
     if (!name) {
       setFormError("Please enter a group name.");
@@ -186,6 +223,8 @@ export function GroupsPage() {
     setCreateOpen(false);
     setForm({ name: "", description: "", startDate: "", deadline: "" });
     toast.success("Group created", `You are the Leader of "${res.data.name}".`);
+    // Tạo xong → số nhóm đã dùng thay đổi.
+    void refreshUsage();
   }
 
   /* ---------- Mời thành viên ---------- */
@@ -243,6 +282,12 @@ export function GroupsPage() {
                 setFormError(null);
                 setCreateOpen(true);
               }}
+              disabled={quotaReached}
+              title={
+                quotaReached
+                  ? "You have reached your plan's project limit. Archive a project or upgrade your plan to create more."
+                  : undefined
+              }
             >
               <span className="material-symbols-outlined grp-btn-icon">
                 group_add

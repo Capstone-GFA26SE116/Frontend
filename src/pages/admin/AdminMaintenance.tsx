@@ -15,12 +15,12 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang bảo trì dữ liệu — đồng bộ lại trạng thái dữ liệu cũ.
+ * Data maintenance page — resyncs outdated data status.
  *
  * API: POST /api/admin/status-resync?dryRun=true|false
- *  - `dryRun = true` (mặc định): chạy thử, không lưu, KHÔNG cần lý do.
- *  - `dryRun = false`: chạy thật → BẮT BUỘC lý do (header X-Admin-Reason),
- *    và ghi lại một dòng nhật ký `StatusResync.Run`.
+ *  - `dryRun = true` (default): dry run, nothing saved, NO reason needed.
+ *  - `dryRun = false`: real run → reason REQUIRED (X-Admin-Reason header),
+ *    and writes one `StatusResync.Run` audit log entry.
  */
 
 export function AdminMaintenance() {
@@ -29,14 +29,14 @@ export function AdminMaintenance() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [running, setRunning] = useState(false);
-  /** Report sau khi chạy THẬT (ghi đè kết quả dryRun của hook). */
+  /** Report after a REAL run (overrides the hook's dry-run result). */
   const [appliedReport, setAppliedReport] = useState<StatusResyncReportDto | null>(null);
 
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   /**
-   * Chạy thử (dryRun) — không cần lý do, không ghi thay đổi.
-   * setState diễn ra sau `await` → không vi phạm `react-hooks/set-state-in-effect`.
+   * Dry run — no reason needed, nothing is written.
+   * setState happens after `await` → no `react-hooks/set-state-in-effect` violation.
    */
   const {
     data: dryRunReport,
@@ -48,7 +48,7 @@ export function AdminMaintenance() {
       const res = await runStatusResync(true);
       return {
         ok: res.ok,
-        error: res.error ?? "Không chạy được kiểm tra đồng bộ.",
+        error: res.error ?? "Could not run the sync check.",
         data: res.ok ? res.data : null,
       };
     },
@@ -57,7 +57,7 @@ export function AdminMaintenance() {
 
   const report = appliedReport ?? dryRunReport;
 
-  /** Chạy thật — bắt buộc lý do. */
+  /** Apply for real — reason required. */
   async function handleRealRun() {
     if (!reason.trim()) return;
 
@@ -69,7 +69,7 @@ export function AdminMaintenance() {
       setToast({
         visible: true,
         tone: "error",
-        message: res.error ?? "Không chạy được đồng bộ.",
+        message: res.error ?? "Could not run the sync.",
       });
       return;
     }
@@ -80,7 +80,7 @@ export function AdminMaintenance() {
     setToast({
       visible: true,
       tone: "success",
-      message: "Đã chạy đồng bộ và ghi nhật ký thao tác.",
+      message: "Sync completed and written to the audit log.",
     });
   }
 
@@ -90,11 +90,11 @@ export function AdminMaintenance() {
     <div className="adm-page">
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">BẢO TRÌ HỆ THỐNG</span>
-          <h1 className="adm-page-title">Đồng bộ trạng thái dữ liệu</h1>
+          <span className="adm-eyebrow">SYSTEM MAINTENANCE</span>
+          <h1 className="adm-page-title">Data status resync</h1>
           <p className="adm-page-sub">
-            Tính lại trạng thái của task, milestone và slot lịch cho các dữ liệu cũ.
-            Luôn chạy thử trước khi áp dụng thật.
+            Recompute the status of tasks, milestones and schedule slots for outdated data.
+            Always run a dry run before applying for real.
           </p>
         </div>
         <div className="adm-page-head__actions">
@@ -110,7 +110,7 @@ export function AdminMaintenance() {
             <span className="material-symbols-outlined" aria-hidden="true">
               science
             </span>
-            Chạy thử lại
+            Run dry run again
           </button>
           <button
             type="button"
@@ -124,98 +124,98 @@ export function AdminMaintenance() {
             <span className="material-symbols-outlined" aria-hidden="true">
               play_arrow
             </span>
-            Chạy thật
+            Apply for real
           </button>
         </div>
       </div>
 
-      {/* ============ Cảnh báo ============ */}
+      {/* ============ Warning ============ */}
       <section className="adm-callout adm-callout--warn">
         <span className="material-symbols-outlined adm-callout__icon" aria-hidden="true">
           warning
         </span>
         <div className="adm-callout__body">
-          <strong>Thao tác này thay đổi dữ liệu trên toàn hệ thống.</strong>
+          <strong>This operation changes data across the whole system.</strong>
           <p>
-            Chạy thật sẽ ghi lại một dòng nhật ký <code>StatusResync.Run</code> kèm lý do
-            của bạn. Hãy chạy thử trước để xem danh sách thay đổi dự kiến.
+            Applying for real writes one entry to the Admin audit log with your reason.
+            Run a dry run first to preview the list of changes.
           </p>
         </div>
       </section>
 
-      {/* ============ Kết quả ============ */}
+      {/* ============ Results ============ */}
       {loading ? (
-        <AdminLoading label="Đang kiểm tra dữ liệu…" />
+        <AdminLoading label="Checking data…" />
       ) : error ? (
         <AdminErrorState message={error} onRetry={reload} />
       ) : !report ? (
         <AdminEmptyState
           icon="build"
-          title="Chưa có kết quả kiểm tra"
-          hint="Bấm “Chạy thử lại” để tính lại trạng thái dữ liệu."
+          title="No check results yet"
+          hint="Click “Run dry run again” to recompute the data status."
         />
       ) : (
         <>
-          <section className="adm-kpi-grid adm-kpi-grid--4" aria-label="Kết quả kiểm tra">
+          <section className="adm-kpi-grid adm-kpi-grid--4" aria-label="Check results">
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Task đã kiểm tra</span>
+              <span className="adm-kpi__label">Tasks checked</span>
               <strong className="adm-kpi__value adm-mono">{report.tasksChecked}</strong>
-              <span className="adm-kpi__foot">Tổng số task trong hệ thống</span>
+              <span className="adm-kpi__foot">Total tasks in the system</span>
             </article>
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Task sẽ đổi</span>
+              <span className="adm-kpi__label">Tasks to change</span>
               <strong className="adm-kpi__value adm-mono">{report.tasksChanged}</strong>
-              <span className="adm-kpi__foot">Trạng thái được tính lại</span>
+              <span className="adm-kpi__foot">Status will be recomputed</span>
             </article>
             <article className="adm-kpi">
-              <span className="adm-kpi__label">Milestone sẽ đổi</span>
+              <span className="adm-kpi__label">Milestones to change</span>
               <strong className="adm-kpi__value adm-mono">{report.milestonesChanged}</strong>
-              <span className="adm-kpi__foot">Tiến độ roll-up</span>
+              <span className="adm-kpi__foot">Roll-up progress</span>
             </article>
             <article className="adm-kpi adm-kpi--accent">
-              <span className="adm-kpi__label">Slot sẽ huỷ</span>
+              <span className="adm-kpi__label">Slots to cancel</span>
               <strong className="adm-kpi__value adm-mono">{report.slotsCancelled}</strong>
-              <span className="adm-kpi__foot">Lịch không còn hợp lệ</span>
+              <span className="adm-kpi__foot">Schedule is no longer valid</span>
             </article>
           </section>
 
           <section className="adm-card">
             <header className="adm-card__head">
               <div>
-                <span className="adm-eyebrow">DANH SÁCH THAY ĐỔI</span>
+                <span className="adm-eyebrow">LIST OF CHANGES</span>
                 <h2 className="adm-card__title">
-                  {report.dryRun ? "Kết quả chạy thử" : "Kết quả đã áp dụng"}
+                  {report.dryRun ? "Dry run result" : "Applied result"}
                 </h2>
               </div>
               <div className="adm-card__head-actions">
                 <AdminPill tone={report.dryRun ? "warn" : "success"}>
-                  {report.dryRun ? "Chạy thử" : "Đã áp dụng"}
+                  {report.dryRun ? "Dry run" : "Applied"}
                 </AdminPill>
-                {report.truncated && <AdminPill tone="danger">Bị cắt bớt</AdminPill>}
+                {report.truncated && <AdminPill tone="danger">Truncated</AdminPill>}
               </div>
             </header>
 
             {report.changes.length === 0 ? (
               <AdminEmptyState
                 icon="check_circle"
-                title="Không có thay đổi nào cần thiết"
-                hint="Dữ liệu hiện tại đã nhất quán với quy tắc trạng thái."
+                title="No changes needed"
+                hint="The current data is already consistent with the status rules."
               />
             ) : (
               <>
                 <p className="adm-hint adm-hint--block">
-                  {changed} thay đổi dự kiến
-                  {report.truncated && " (danh sách bị cắt bớt)"} — bấm “Chạy thật” ở trên
-                  để áp dụng.
+                  {changed} expected changes
+                  {report.truncated && " (the list was truncated)"} — click “Apply for real” above
+                  to apply them.
                 </p>
                 <div className="adm-table-wrap">
                   <table className="adm-table">
                     <thead>
                       <tr>
-                        <th scope="col">Loại</th>
-                        <th scope="col">Tên</th>
-                        <th scope="col">Từ</th>
-                        <th scope="col">Sang</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Name</th>
+                        <th scope="col">From</th>
+                        <th scope="col">To</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -238,30 +238,30 @@ export function AdminMaintenance() {
         </>
       )}
 
-      {/* ============ Xác nhận chạy thật ============ */}
+      {/* ============ Confirm real run ============ */}
       <AdminConfirmDialog
         open={confirmOpen}
-        eyebrow="KHÔNG THỂ HOÀN TÁC"
-        title="Chạy đồng bộ thật"
+        eyebrow="CANNOT BE UNDONE"
+        title="Apply sync for real"
         danger
         busy={running}
-        confirmLabel="Chạy thật"
+        confirmLabel="Apply for real"
         reasonRequired
         reason={reason}
         onReasonChange={setReason}
         message={
           <>
             <p>
-              Sẽ áp dụng{" "}
+              This will apply{" "}
               <strong>
                 {report
-                  ? `${report.tasksChanged + report.milestonesChanged + report.slotsCancelled} thay đổi`
-                  : "các thay đổi"}
+                  ? `${report.tasksChanged + report.milestonesChanged + report.slotsCancelled} changes`
+                  : "the changes"}
               </strong>{" "}
-              vào dữ liệu thật.
+              to the real data.
             </p>
             <p className="adm-confirm__note">
-              Thao tác này được ghi vào nhật ký Admin với lý do bạn nhập bên dưới.
+              This operation is written to the Admin audit log with the reason you enter below.
             </p>
           </>
         }

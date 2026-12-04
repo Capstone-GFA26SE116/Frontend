@@ -35,9 +35,9 @@ const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE = 300;
 
 const GROUP_LABEL: Record<HistoryGroup, string> = {
-  today: "Hôm nay",
-  week: "Tuần này",
-  older: "Cũ hơn",
+  today: "Today",
+  week: "This week",
+  older: "Older",
 };
 
 export interface ChatHistoryPanelProps {
@@ -218,12 +218,12 @@ export function ChatHistoryPanel({
     !items.some((item) => item.conversation_id === activeId);
 
   return (
-    <aside className="aic-left" aria-label="Lịch sử chat">
+    <aside className="aic-left" aria-label="Chat history">
       {onCreateConversation && <div className="aic-left__foot pc-chat-new">
         <button type="button" className="aic-left__foot-btn aic-left__foot-btn--primary"
           onClick={onCreateConversation} disabled={creatingConversation}>
           <span className="material-symbols-outlined" aria-hidden="true">add</span>
-          Cuộc trò chuyện mới
+          New conversation
         </button>
       </div>}
       {/* ============ Ô tìm kiếm ============ */}
@@ -234,18 +234,18 @@ export function ChatHistoryPanel({
         <input
           type="search"
           className="aic-left__search-input"
-          placeholder="Tìm trong tin nhắn, dự án…"
+          placeholder="Search messages, projects…"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           maxLength={100}
-          aria-label="Tìm trong lịch sử chat"
+          aria-label="Search the chat history"
         />
         {input && (
           <button
             type="button"
             className="aic-left__search-clear"
             onClick={() => setInput("")}
-            aria-label="Xoá tìm kiếm"
+            aria-label="Clear search"
           >
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -255,11 +255,11 @@ export function ChatHistoryPanel({
       {/* ============ Danh sách ============ */}
       <div className="aic-left__list" role="list">
         {showEmptyConversation && <div className="pc-chat-empty" role="listitem" aria-current="true">
-          <strong>Cuộc trò chuyện mới</strong>
-          <p>Chưa có tin nhắn</p>
+          <strong>New conversation</strong>
+          <p>No messages yet</p>
         </div>}
         {loading ? (
-          <div className="aic-left__skeleton" role="status" aria-label="Đang tải lịch sử chat">
+          <div className="aic-left__skeleton" role="status" aria-label="Loading the chat history">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="aic-left__skel-row">
                 <span className="aic-left__skel-line aic-left__skel-line--title" />
@@ -278,8 +278,8 @@ export function ChatHistoryPanel({
             <p>
               {emptyMessage ??
                 (query
-                  ? `Không tìm thấy chat nào khớp "${query}".`
-                  : "Bạn chưa có cuộc chat nào. Tạo dự án để bắt đầu.")}
+                  ? `No chat matches "${query}".`
+                  : "You have no chats yet. Create a project to get started.")}
             </p>
           </div>
         ) : (
@@ -317,10 +317,10 @@ export function ChatHistoryPanel({
                     <span className="material-symbols-outlined aic-spin">
                       progress_activity
                     </span>
-                    Đang tải…
+                    Loading…
                   </>
                 ) : (
-                  "Tải thêm"
+                  "Load more"
                 )}
               </button>
             )}
@@ -348,7 +348,7 @@ export function ChatHistoryPanel({
               onClick={onCreateProject}
             >
               <span className="material-symbols-outlined">add</span>
-              Dự án mới
+              New project
             </button>
           )}
         </div>
@@ -374,8 +374,8 @@ function HistoryRow({
   /** Tên hiển thị chính: dự án (scope=project) hoặc task (scope=task). */
   const title =
     item.scope === "task"
-      ? (item.task?.name ?? "Chat task")
-      : (item.project?.name ?? "Dự án");
+      ? (item.task?.name ?? "Task chat")
+      : (item.project?.name ?? "Project");
 
   /** Preview: có khớp tìm kiếm thì dùng `match.snippet`. */
   const previewText = item.match?.snippet ?? item.last_message?.preview ?? "";
@@ -383,7 +383,7 @@ function HistoryRow({
     item.last_message?.role === "assistant"
       ? "AI: "
       : item.last_message?.role === "user"
-        ? "Bạn: "
+        ? "You: "
         : "";
 
   return (
@@ -422,7 +422,7 @@ function HistoryRow({
               </span>
             )}
             {item.applied && (
-              <span className="aic-chip aic-chip--applied">Đã áp dụng</span>
+              <span className="aic-chip aic-chip--applied">Applied</span>
             )}
           </span>
         )}

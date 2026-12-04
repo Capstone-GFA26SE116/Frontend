@@ -341,6 +341,11 @@
 }
 .ana-domain-diff--over { color: var(--ana-primary-soft); }
 .ana-domain-diff--under { color: var(--ana-primary); }
+.ana-domain-conf {
+  margin-left: auto;
+  opacity: 0.75;
+  text-transform: capitalize;
+}
 
 /* ====== Trend mini-chart ====== */
 .ana-trend {

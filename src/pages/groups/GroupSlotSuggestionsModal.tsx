@@ -149,7 +149,7 @@ export function GroupSlotSuggestionsModal({
           <div className="gai-head-text">
             <span className="gai-eyebrow">AI suggestion</span>
             <h2 id="gai-slot-title" className="gai-title">
-              {data?.summary || "Giờ trống cho phần việc của bạn"}
+              {data?.summary || "Free time for your part of the work"}
             </h2>
             <p className="gai-subtitle">{taskTitle}</p>
           </div>
@@ -293,14 +293,14 @@ export function GroupSlotSuggestionsModal({
                 <span className="material-symbols-outlined gai-spin" aria-hidden="true">
                   progress_activity
                 </span>
-                Đang thêm…
+                Adding…
               </>
             ) : (
               <>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   event_available
                 </span>
-                Thêm vào lịch
+                Add to calendar
               </>
             )}
           </button>

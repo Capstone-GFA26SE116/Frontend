@@ -5,12 +5,12 @@
  *   --primary: #00d992, --primary-soft: #2fd6a1, --primary-deep: #10b981
  *   Radius: button/input 6px, card 8px, pill 9999px.
  *   Typography: Inter (sans), SF Mono (mono).
- *   Elevation = hairline border, KHÔNG drop-shadow mềm trên card.
+ *   Elevation = hairline border, NO soft drop-shadow on cards.
  * =========================================================== */
 
-/* Token dùng chung. Modal được render qua createPortal vào document.body nên
- * phải khai báo token trên cả .cli-modal-backdrop, nếu không var(--canvas-soft)
- * rỗng → form/modal bị trong suốt. */
+/* Shared tokens. The modal is rendered via createPortal into document.body, so
+ * tokens must be declared on .cli-modal-backdrop too — otherwise var(--canvas-soft)
+ * is empty and the form/modal ends up transparent. */
 .cli,
 .cli-modal-backdrop {
   --canvas: #101010;
@@ -43,7 +43,7 @@
   min-height: 100%;
 }
 
-/* Vạch dashed rhythm cue ở đỉnh band — signature của DESIGN.md */
+/* Dashed rhythm cue at the top of the band — a DESIGN.md signature */
 .cli::before {
   content: "";
   position: absolute;
@@ -95,7 +95,7 @@
   min-width: 0;
 }
 
-/* display-xl: 60px / 400 / -0.65px — giọng "documentation H1" */
+/* display-xl: 60px / 400 / -0.65px — the "documentation H1" voice */
 .cli-eyebrow {
   display: inline-flex;
   align-items: center;
@@ -147,7 +147,7 @@
   flex-wrap: wrap;
 }
 
-/* Counter "12 records" bên cạnh CTA — SF Mono theo brand */
+/* Counter "12 records" next to the CTA — SF Mono per the brand */
 .cli-header-meta {
   display: inline-flex;
   align-items: baseline;
@@ -229,7 +229,7 @@
   border-color: var(--primary);
   color: var(--primary);
 }
-/* Ghost có label chữ cần padding ngang như button thường */
+/* Ghost with a text label needs the same horizontal padding as a regular button */
 .cli-btn--ghost-label {
   padding: 12px 16px;
 }
@@ -244,7 +244,7 @@
   background: var(--canvas-soft);
 }
 
-/* Destructive — single-accent: ink + hairline, hover chuyển primary */
+/* Destructive — single-accent: ink + hairline, hover switches to primary */
 .cli-btn--danger {
   background: var(--canvas);
   color: var(--ink);
@@ -310,7 +310,7 @@
   animation-delay: 240ms;
 }
 
-/* Vệt sáng quét 1 lần qua card khi mount — hairline-thin, không gradient mesh */
+/* A light sweep passes across the card once on mount — hairline-thin, no gradient mesh */
 .cli-kpi-card::after {
   content: "";
   position: absolute;
@@ -342,7 +342,7 @@
   animation-delay: 560ms;
 }
 
-/* Icon KPI xoay nhẹ khi hover card */
+/* KPI icon rotates slightly on card hover */
 .cli-kpi-card:hover .cli-kpi-icon {
   border-color: rgba(0, 217, 146, 0.45);
   color: var(--primary);
@@ -401,7 +401,7 @@
   gap: 0.5rem;
   min-width: 0;
 }
-/* SF Mono cho mọi numeric counter — brand voice */
+/* SF Mono for every numeric counter — brand voice */
 .cli-kpi-value {
   font-family: var(--font-mono);
   font-size: 36px;
@@ -576,7 +576,7 @@
   font-size: 17px;
 }
 
-/* Sort — segmented control dạng pill-tag */
+/* Sort — pill-tag style segmented control */
 .cli-sort {
   display: inline-flex;
   align-items: center;
@@ -678,7 +678,7 @@
   margin-top: 0.5rem;
 }
 
-/* Skeleton khi tải — nhịp thở nhẹ, chỉ hairline */
+/* Skeleton while loading — a light breathing rhythm, hairline only */
 .cli-skeleton {
   display: flex;
   flex-direction: column;
@@ -761,7 +761,7 @@
 }
 
 /* ===========================================================
- * 6. Client list rows — chọn được, active có viền green
+ * 6. Client list rows — selectable, active state has a green border
  * =========================================================== */
 .cli-list {
   list-style: none;
@@ -812,7 +812,7 @@
   border-color: var(--primary);
   background: var(--canvas-soft);
 }
-/* Thanh green dọc mép trái cho row đang chọn — trượt vào mượt */
+/* Green vertical bar on the left edge of the selected row — slides in smoothly */
 .cli-row--active .cli-row-btn::before {
   content: "";
   position: absolute;
@@ -939,7 +939,7 @@
  * =========================================================== */
 .cli-detailpane {
   min-width: 0;
-  /* Tránh bị header fixed (~65px) che khi auto-scroll tới panel ở màn nhỏ. */
+  /* Avoid the fixed header (~65px) covering the panel when auto-scrolling on small screens. */
   scroll-margin-top: 84px;
 }
 @media (min-width: 1024px) {
@@ -960,7 +960,7 @@
   min-width: 0;
 }
 
-/* Cover: avatar lớn + tên + actions */
+/* Cover: large avatar + name + actions */
 .cli-detail-cover {
   position: relative;
   padding: 24px;
@@ -973,7 +973,7 @@
   background: var(--canvas);
   overflow: hidden;
 }
-/* Lưới mảnh trang trí — chỉ hairline, không gradient mesh */
+/* Thin decorative grid — hairline only, no gradient mesh */
 .cli-detail-cover-grid {
   position: absolute;
   inset: 0;
@@ -1137,8 +1137,8 @@
   min-width: 0;
   animation: cli-section-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* Các section trượt lên lần lượt để panel có nhịp khi đổi client.
-   Dùng sibling combinator thay nth-of-type vì cover/meter cũng là <div>. */
+/* Sections slide in one after another so the panel has rhythm when switching client.
+   Using a sibling combinator instead of nth-of-type because cover/meter are also <div>s. */
 .cli-detail-meter + .cli-detail-section {
   animation-delay: 170ms;
 }
@@ -1329,7 +1329,7 @@ a.cli-contact-value:hover {
   flex-shrink: 0;
   background: var(--primary);
 }
-/* Dot active nhấp nháy nhẹ — tín hiệu "đang chạy" */
+/* Active dot blinks gently — the "running" signal */
 .cli-proj-dot--active {
   animation: cli-dot-blink 2.4s ease-in-out infinite;
 }
@@ -1529,8 +1529,8 @@ a.cli-contact-value:hover {
   max-height: calc(100vh - 32px);
   overflow-y: auto;
   border-radius: 8px;
-  /* Nền đặc — modal portal ra body nên phải tự khai báo surface đầy đủ,
-     không dựa vào background của .cli. */
+  /* Solid background — the modal portals into body so it must declare the full
+     surface itself, not rely on the .cli background. */
   background: var(--canvas-soft);
   background-image: linear-gradient(
     180deg,
@@ -1552,7 +1552,7 @@ a.cli-contact-value:hover {
   max-width: 30rem;
 }
 
-/* Form fields trượt vào lần lượt khi modal mở */
+/* Form fields slide in one after another when the modal opens */
 .cli-modal .cli-field,
 .cli-modal .cli-field-row,
 .cli-modal .cli-form-error,
@@ -1791,7 +1791,7 @@ a.cli-contact-value:hover {
     box-shadow: 0 0 0 9px rgba(0, 217, 146, 0);
   }
 }
-/* Sweep sáng chạy 1 lần qua KPI card khi mount */
+/* Light sweep runs once across the KPI card on mount */
 @keyframes cli-sheen {
   from {
     transform: translateX(-120%);
@@ -1800,7 +1800,7 @@ a.cli-contact-value:hover {
     transform: translateX(220%);
   }
 }
-/* Ring pulse cho avatar panel chi tiết */
+/* Ring pulse for the detail panel avatar */
 @keyframes cli-ring {
   0% {
     box-shadow: 0 0 0 0 rgba(0, 217, 146, 0.28);
@@ -1812,7 +1812,7 @@ a.cli-contact-value:hover {
     box-shadow: 0 0 0 0 rgba(0, 217, 146, 0);
   }
 }
-/* Dot "live" nhấp nháy cho badge dự án */
+/* "Live" dot blinking for the project badge */
 @keyframes cli-dot-blink {
   0%,
   100% {
@@ -1822,7 +1822,7 @@ a.cli-contact-value:hover {
     opacity: 0.35;
   }
 }
-/* Thanh active row trượt vào từ trên xuống */
+/* Active row bar slides in from top to bottom */
 @keyframes cli-bar-in {
   from {
     transform: scaleY(0);
@@ -1833,7 +1833,7 @@ a.cli-contact-value:hover {
     opacity: 1;
   }
 }
-/* Section trong detail panel trượt lên lần lượt */
+/* Sections in the detail panel slide up one after another */
 @keyframes cli-section-in {
   from {
     opacity: 0;
@@ -1844,7 +1844,7 @@ a.cli-contact-value:hover {
     transform: translateY(0);
   }
 }
-/* Avatar panel chi tiết nở ra khi đổi client */
+/* Detail panel avatar opens up when switching client */
 @keyframes cli-avatar-in {
   from {
     opacity: 0;
@@ -1855,7 +1855,7 @@ a.cli-contact-value:hover {
     transform: scale(1) translateY(0);
   }
 }
-/* Skeleton: hàng hiện dần + khối shimmer */
+/* Skeleton: rows fade in + shimmer block */
 @keyframes cli-skeleton-in {
   from {
     opacity: 0;
@@ -1880,7 +1880,7 @@ a.cli-contact-value:hover {
  * 11. Responsive
  * =========================================================== */
 @media (max-width: 1023px) {
-  /* Mobile: detail panel xuống dưới list, bỏ sticky */
+  /* Mobile: detail panel drops below the list, no longer sticky */
   .cli-detailpane {
     position: static;
   }
@@ -1947,7 +1947,7 @@ a.cli-contact-value:hover {
     transform: none !important;
     animation: none !important;
   }
-  /* Tắt vệt sáng quét của KPI card */
+  /* Disable the KPI card light sweep */
   .cli-kpi-card::after {
     display: none !important;
   }

@@ -24,7 +24,7 @@ import {
 import "./clients.css";
 
 /* ===========================================================
- * Clients — Không gian quản lý khách hàng (master–detail)
+ * Clients — Client management workspace (master–detail)
  *
  * Endpoints:
  *  - GET    /api/clients
@@ -33,7 +33,7 @@ import "./clients.css";
  *  - POST   /api/clients
  *  - PUT    /api/clients/{clientId}
  *  - DELETE /api/clients/{clientId}
- *  - GET    /api/projects  (để đếm & liệt kê dự án theo client)
+ *  - GET    /api/projects  (to count & list projects per client)
  *
  * Class prefix `.cli-*`. Render trong <SiteLayout />.
  * =========================================================== */
@@ -54,7 +54,7 @@ const EMPTY_FORM: ClientForm = {
 
 type SortKey = "name" | "createdAt";
 
-/** Rút gọn chữ cái đầu cho avatar (tối đa 2 ký tự). */
+/** Initials for the avatar (max 2 characters). */
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
@@ -64,7 +64,7 @@ function initials(name: string): string {
   ).toUpperCase();
 }
 
-/** "27 Oct 2026" — gọn, đọc được, không phụ thuộc locale máy. */
+/** "27 Oct 2026" — compact, readable, locale-independent. */
 function fmtDate(iso: string | null): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -76,7 +76,7 @@ function fmtDate(iso: string | null): string {
   });
 }
 
-/** Số ngày kể từ lúc tạo — dùng cho nhãn "client since". */
+/** Days since creation — used for the "client since" label. */
 function daysSince(iso: string | null): number | null {
   if (!iso) return null;
   const t = new Date(iso).getTime();
@@ -84,7 +84,7 @@ function daysSince(iso: string | null): number | null {
   return Math.max(0, Math.floor((Date.now() - t) / 86_400_000));
 }
 
-/** Chuẩn hoá status dự án về 3 nhóm để tô màu. */
+/** Normalise project status into 3 groups for colouring. */
 function statusKind(status: string): "active" | "pending" | "done" {
   const s = (status ?? "").toLowerCase();
   if (s === "completed" || s === "done") return "done";
@@ -108,21 +108,21 @@ export function ClientsPage() {
 
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("name");
-  /** Kết quả lọc phía server (GET /api/clients/filter) — null = không lọc. */
+  /** Server-side filter result (GET /api/clients/filter) — null = not filtered. */
   const [serverMatchIds, setServerMatchIds] = useState<Set<string> | null>(
     null,
   );
 
   const [preferredClientId, setSelectedId] = useState<string | null>(null);
 
-  /* --- Modal tạo / sửa --- */
+  /* --- Create / edit modal --- */
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<ClientDto | null>(null);
   const [form, setForm] = useState<ClientForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
-  /* --- Modal xác nhận xoá --- */
+  /* --- Delete confirmation modal --- */
   const [deleting, setDeleting] = useState<ClientDto | null>(null);
   const [removing, setRemoving] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -130,10 +130,10 @@ export function ClientsPage() {
   const [toasts, toast] = useCenterToast();
   const { mounted } = useStaggeredMount(50, 40, clients.length);
   const detailRef = useRef<HTMLElement | null>(null);
-  /** Chỉ auto-scroll tới panel khi người dùng chủ động chọn (không phải lúc load). */
+  /** Only auto-scroll to the panel when the user actively picks (not on load). */
   const userPickedRef = useRef(false);
 
-  /** Màn < 1024px: panel chi tiết nằm dưới list → cuộn tới cho thấy ngay. */
+  /** Screens < 1024px: the detail panel sits below the list → scroll to it. */
   function pickClient(id: string) {
     setSelectedId(id);
     userPickedRef.current = true;
@@ -149,11 +149,11 @@ export function ClientsPage() {
     } else {
       setLoadError(
         clientsRes.status === 401
-          ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
-          : (clientsRes.error ?? "Không tải được danh sách khách hàng."),
+          ? "Your session has expired. Please sign in again."
+          : (clientsRes.error ?? "Could not load the client list."),
       );
     }
-    // Dự án chỉ là dữ liệu phụ trợ — lỗi không chặn trang.
+    // Projects are only supporting data — errors don't block the page.
     setProjects(projectsRes.ok ? (projectsRes.data ?? []) : []);
   }
 
@@ -177,7 +177,7 @@ export function ClientsPage() {
     const q = search.trim().toLowerCase();
     const rows = q
       ? clients.filter((c) => {
-          // Nếu đã lọc phía server, ưu tiên tập id server trả về.
+          // If already filtered server-side, prefer the set of ids the server returned.
           if (serverMatchIds && !serverMatchIds.has(c.id)) return false;
           return (
             (c.name ?? "").toLowerCase().includes(q) ||
@@ -199,7 +199,7 @@ export function ClientsPage() {
     return rows;
   }, [clients, search, sortKey, serverMatchIds]);
 
-  /** clientId -> danh sách dự án thuộc client đó. */
+  /** clientId -> list of projects belonging to that client. */
   const projectsByClient = useMemo(() => {
     const map = new Map<string, ProjectDto[]>();
     for (const p of projects) {
@@ -240,7 +240,7 @@ export function ClientsPage() {
     ? (projectsByClient.get(selected.id) ?? [])
     : [];
 
-  /** Độ đầy đủ hồ sơ: name (luôn có) + email + phone + notes. */
+  /** Profile completeness: name (always present) + email + phone + notes. */
   const completeness = selected
     ? Math.round(
         ([true, !!selected.contactEmail, !!selected.phone, !!selected.notes]
@@ -283,12 +283,12 @@ export function ClientsPage() {
 
     const name = form.name.trim();
     if (!name) {
-      setFormError("Tên khách hàng không được để trống.");
+      setFormError("Client name is required.");
       return;
     }
     const email = form.contactEmail.trim();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setFormError("Email không đúng định dạng.");
+      setFormError("Invalid email format.");
       return;
     }
 
@@ -307,11 +307,11 @@ export function ClientsPage() {
     setSaving(false);
 
     if (!res.ok) {
-      setFormError(res.error ?? "Không lưu được khách hàng.");
+      setFormError(res.error ?? "Could not save the client.");
       return;
     }
 
-    // Cập nhật tại chỗ để không phải tải lại cả danh sách.
+    // Update in place so the whole list doesn't need reloading.
     setClients((prev) => {
       if (editing) {
         return prev.map((c) => (c.id === editing.id ? res.data : c));
@@ -322,7 +322,7 @@ export function ClientsPage() {
     setFormOpen(false);
     setEditing(null);
     toast.success(
-      editing ? "Đã cập nhật khách hàng" : "Đã thêm khách hàng",
+      editing ? "Client updated" : "Client added",
       res.data.name,
     );
   }
@@ -335,15 +335,15 @@ export function ClientsPage() {
     setRemoving(false);
 
     if (!res.ok) {
-      setDeleteError(res.error ?? "Không xoá được khách hàng.");
+      setDeleteError(res.error ?? "Could not delete the client.");
       return;
     }
     setClients((prev) => prev.filter((c) => c.id !== deleting.id));
-    toast.success("Đã xoá khách hàng", deleting.name);
+    toast.success("Client deleted", deleting.name);
     setDeleting(null);
   }
 
-  /** Lọc phía server theo tên — dùng khi danh sách lớn. */
+  /** Server-side filter by name — used when the list gets large. */
   async function searchOnServer() {
     const name = search.trim();
     if (!name) {
@@ -358,27 +358,27 @@ export function ClientsPage() {
     if (res.ok) {
       const list = res.data ?? [];
       setServerMatchIds(new Set(list.map((c) => c.id)));
-      // Gộp kết quả server vào danh sách hiện có để không mất dữ liệu cũ.
+      // Merge server results into the existing list so old data isn't lost.
       setClients((prev) => {
         const map = new Map(prev.map((c) => [c.id, c]));
         for (const c of list) map.set(c.id, c);
         return [...map.values()];
       });
     } else {
-      setLoadError(res.error ?? "Không lọc được danh sách.");
+      setLoadError(res.error ?? "Could not filter the list.");
     }
   }
 
   async function copyText(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success("Đã copy", label);
+      toast.success("Copied", label);
     } catch {
-      toast.error("Không copy được", "Trình duyệt chặn clipboard.");
+      toast.error("Copy failed", "The browser blocked clipboard access.");
     }
   }
 
-  /* -------------------- Esc để đóng modal -------------------- */
+  /* -------------------- Esc to close modals -------------------- */
   useEffect(() => {
     if (!formOpen && !deleting) return;
     function onKey(e: globalThis.KeyboardEvent) {
@@ -433,8 +433,8 @@ export function ClientsPage() {
             pct={100}
             foot={
               stats.total === 1
-                ? "1 khách hàng trong danh bạ"
-                : `${stats.total} khách hàng trong danh bạ`
+                ? "1 client in the directory"
+                : `${stats.total} clients in the directory`
             }
           />
           <KpiCard
@@ -446,8 +446,8 @@ export function ClientsPage() {
             pct={stats.total ? (stats.linked / stats.total) * 100 : 0}
             foot={
               stats.linked === 0
-                ? "Chưa gán khách hàng vào dự án nào"
-                : `${stats.linked} khách hàng đang có dự án`
+                ? "No clients linked to projects yet"
+                : `${stats.linked} clients have projects`
             }
           />
           <KpiCard
@@ -465,7 +465,7 @@ export function ClientsPage() {
                   100
                 : 0
             }
-            foot="Có email hoặc số điện thoại"
+            foot="Has an email or a phone number"
           />
           <KpiCard
             label="With notes"
@@ -473,7 +473,7 @@ export function ClientsPage() {
             unit={`/ ${stats.total}`}
             icon="sticky_note_2"
             pct={stats.total ? (stats.withNotes / stats.total) * 100 : 0}
-            foot="Có ghi chú nội bộ"
+            foot="Has internal notes"
           />
         </section>
 
@@ -501,11 +501,11 @@ export function ClientsPage() {
                   <input
                     type="search"
                     className="cli-search-input"
-                    placeholder="Tìm tên, email, SĐT…"
+                    placeholder="Search name, email, phone…"
                     value={search}
                     onChange={(e) => {
                       setSearch(e.target.value);
-                      // Gõ lại từ đầu → bỏ ràng buộc kết quả server cũ.
+                      // Typing again from scratch → drop the old server result constraint.
                       setServerMatchIds(null);
                     }}
                     onKeyDown={(e) => {
@@ -558,7 +558,7 @@ export function ClientsPage() {
                   type="button"
                   className="cli-icon-btn"
                   onClick={() => void load()}
-                  title="Tải lại danh sách"
+                  title="Reload list"
                   aria-label="Reload clients"
                 >
                   <span className="material-symbols-outlined">refresh</span>
@@ -573,7 +573,7 @@ export function ClientsPage() {
                   <span className="material-symbols-outlined cli-spin">
                     progress_activity
                   </span>
-                  <span>Đang tải danh sách khách hàng…</span>
+                  <span>Loading client list…</span>
                 </div>
                 {[0, 1, 2, 3].map((i) => (
                   <div
@@ -600,7 +600,7 @@ export function ClientsPage() {
                   className="cli-btn cli-btn--ghost"
                   onClick={() => void load()}
                 >
-                  Thử lại
+                  Try again
                 </button>
               </div>
             )}
@@ -610,10 +610,10 @@ export function ClientsPage() {
                 <span className="material-symbols-outlined cli-empty-icon">
                   group_add
                 </span>
-                <h2 className="cli-empty-title">Chưa có khách hàng nào</h2>
+                <h2 className="cli-empty-title">No clients yet</h2>
                 <p className="cli-empty-sub">
-                  Thêm khách hàng đầu tiên để có thể gán vào dự án và theo dõi
-                  liên hệ.
+                  Add your first client so you can link them to projects and keep
+                  track of contact details.
                 </p>
                 <button
                   type="button"
@@ -623,7 +623,7 @@ export function ClientsPage() {
                   <span className="material-symbols-outlined cli-btn-icon">
                     add
                   </span>
-                  <span>Thêm khách hàng</span>
+                  <span>Add client</span>
                 </button>
               </div>
             )}
@@ -634,7 +634,7 @@ export function ClientsPage() {
               (filtered.length === 0 ? (
                 <div className="cli-noresult">
                   <span className="material-symbols-outlined">search_off</span>
-                  <span>Không có khách hàng nào khớp “{search}”.</span>
+                  <span>No clients match “{search}”.</span>
                   <button
                     type="button"
                     className="cli-btn cli-btn--text"
@@ -643,7 +643,7 @@ export function ClientsPage() {
                       setServerMatchIds(null);
                     }}
                   >
-                    Xoá bộ lọc
+                    Clear filters
                   </button>
                 </div>
               ) : (
@@ -697,13 +697,13 @@ export function ClientsPage() {
                                 <span className="material-symbols-outlined">
                                   mail
                                 </span>
-                                {c.contactEmail || "Chưa có email"}
+                                {c.contactEmail || "No email"}
                               </span>
                               <span className="cli-row-meta-item">
                                 <span className="material-symbols-outlined">
                                   call
                                 </span>
-                                {c.phone || "Chưa có SĐT"}
+                                {c.phone || "No phone"}
                               </span>
                             </span>
                           </span>
@@ -744,7 +744,7 @@ export function ClientsPage() {
             ) : (
               <div className="cli-detail-empty">
                 <span className="material-symbols-outlined">person_search</span>
-                <p>Chọn một khách hàng ở danh sách bên trái để xem hồ sơ.</p>
+                <p>Select a client in the list on the left to view their profile.</p>
               </div>
             )}
           </aside>
@@ -775,12 +775,12 @@ export function ClientsPage() {
                     {editing ? "Edit client" : "New client"}
                   </span>
                   <h2 className="cli-modal-title" id="cli-modal-title">
-                    {editing ? "Cập nhật khách hàng" : "Thêm khách hàng"}
+                    {editing ? "Update client" : "Add client"}
                   </h2>
                   <p className="cli-modal-sub">
                     {editing
-                      ? "Chỉnh sửa thông tin liên hệ và ghi chú nội bộ."
-                      : "Điền thông tin liên hệ để gán khách hàng vào dự án."}
+                      ? "Edit contact details and internal notes."
+                      : "Fill in contact details to link this client to projects."}
                   </p>
                 </div>
                 <button
@@ -796,7 +796,7 @@ export function ClientsPage() {
               <form className="cli-form" onSubmit={handleSubmit}>
                 <div className="cli-field">
                   <label className="cli-label" htmlFor="cli-name">
-                    Tên khách hàng <span className="cli-req">*</span>
+                    Client name <span className="cli-req">*</span>
                   </label>
                   <input
                     id="cli-name"
@@ -805,7 +805,7 @@ export function ClientsPage() {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, name: e.target.value }))
                     }
-                    placeholder="VD: Công ty TNHH An Phát"
+                    placeholder="e.g. An Phat Trading Co."
                     autoFocus
                     maxLength={200}
                   />
@@ -814,7 +814,7 @@ export function ClientsPage() {
                 <div className="cli-field-row">
                   <div className="cli-field">
                     <label className="cli-label" htmlFor="cli-email">
-                      Email liên hệ
+                      Contact email
                     </label>
                     <input
                       id="cli-email"
@@ -833,7 +833,7 @@ export function ClientsPage() {
                   </div>
                   <div className="cli-field">
                     <label className="cli-label" htmlFor="cli-phone">
-                      Số điện thoại
+                      Phone number
                     </label>
                     <input
                       id="cli-phone"
@@ -851,7 +851,7 @@ export function ClientsPage() {
 
                 <div className="cli-field">
                   <label className="cli-label" htmlFor="cli-notes">
-                    Ghi chú
+                    Notes
                   </label>
                   <textarea
                     id="cli-notes"
@@ -860,7 +860,7 @@ export function ClientsPage() {
                     onChange={(e) =>
                       setForm((f) => ({ ...f, notes: e.target.value }))
                     }
-                    placeholder="Bối cảnh hợp tác, yêu cầu riêng, đầu mối liên hệ…"
+                    placeholder="Collaboration context, specific requirements, main contact…"
                     rows={4}
                     maxLength={2000}
                   />
@@ -880,7 +880,7 @@ export function ClientsPage() {
                     onClick={closeForm}
                     disabled={saving}
                   >
-                    Huỷ
+                    Cancel
                   </button>
                   <button
                     type="submit"
@@ -896,7 +896,7 @@ export function ClientsPage() {
                         check
                       </span>
                     )}
-                    <span>{editing ? "Lưu thay đổi" : "Tạo khách hàng"}</span>
+                    <span>{editing ? "Save changes" : "Create client"}</span>
                   </button>
                 </div>
               </form>
@@ -927,11 +927,12 @@ export function ClientsPage() {
                     Delete client
                   </span>
                   <h2 className="cli-modal-title" id="cli-del-title">
-                    Xoá khách hàng?
+                    Delete client?
                   </h2>
                   <p className="cli-modal-sub">
-                    <strong>{deleting.name}</strong> sẽ bị xoá khỏi danh bạ.
-                    Các dự án đang gán khách hàng này sẽ mất liên kết.
+                    <strong>{deleting.name}</strong> will be removed from the
+                    directory. Projects linked to this client will lose the
+                    link.
                   </p>
                 </div>
               </div>
@@ -950,7 +951,7 @@ export function ClientsPage() {
                   onClick={() => setDeleting(null)}
                   disabled={removing}
                 >
-                  Giữ lại
+                  Keep it
                 </button>
                 <button
                   type="button"
@@ -967,7 +968,7 @@ export function ClientsPage() {
                       delete
                     </span>
                   )}
-                  <span>Xoá</span>
+                  <span>Delete</span>
                 </button>
               </div>
             </div>
@@ -1019,7 +1020,7 @@ function ClientDetail({
           </span>
           {since !== null && (
             <span className="cli-detail-chip cli-detail-chip--muted">
-              {since === 0 ? "hôm nay" : `${since} ngày`}
+              {since === 0 ? "today" : `${since} days`}
             </span>
           )}
         </div>
@@ -1062,8 +1063,8 @@ function ClientDetail({
         </div>
         <div className="cli-detail-meter-hint">
           {completeness === 100
-            ? "Hồ sơ đầy đủ — sẵn sàng gán vào dự án."
-            : "Bổ sung email, số điện thoại và ghi chú để hồ sơ đầy đủ."}
+            ? "Profile is complete — ready to link to projects."
+            : "Add an email, phone number and notes to complete the profile."}
         </div>
       </div>
 
@@ -1104,7 +1105,7 @@ function ClientDetail({
           <p className="cli-detail-notes">{client.notes}</p>
         ) : (
           <p className="cli-detail-notes cli-detail-notes--empty">
-            Chưa có ghi chú nội bộ cho khách hàng này.
+            No internal notes for this client yet.
           </p>
         )}
       </div>
@@ -1122,7 +1123,7 @@ function ClientDetail({
         {projects.length === 0 ? (
           <div className="cli-detail-noproj">
             <span className="material-symbols-outlined">folder_off</span>
-            <span>Chưa có dự án nào gán khách hàng này.</span>
+            <span>No projects linked to this client yet.</span>
           </div>
         ) : (
           <ul className="cli-proj-list">

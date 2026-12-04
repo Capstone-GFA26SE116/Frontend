@@ -858,7 +858,7 @@ const MOCK_PROFILE_BASE: MeResponse = {
   id: "3fa85f64-5717-4562-b3fc-2c963f66afa6",
   email: "user@metanoia.app",
   fullName: "Metanoia User",
-  role: "student",
+  role: "Freelancer",
   avatarUrl: null,
   onboardingCompleted: true,
   timeZone: "Asia/Ho_Chi_Minh",
@@ -993,6 +993,24 @@ export async function listArchivedProjectIds(): Promise<Set<string>> {
   return new Set(
     res.data.filter((p) => isProjectArchived(p)).map((p) => p.id),
   );
+}
+
+/**
+ * Lấy danh sách project đã `Archived` (dùng để cho user Restore).
+ *
+ * ⚠️ `listProjects` cố tình LỌC bỏ dự án đã archive → hàm này là đường đi
+ * riêng để mở lại danh sách đó (spec `archive_project_group_fe.md`:
+ * "Khôi phục chỉ đổi trạng thái sang Active").
+ */
+export async function listArchivedProjects(): Promise<
+  ApiResult<ProjectDto[]>
+> {
+  const res = await get<ProjectDto[]>("/api/projects?includeArchived=true");
+  if (!res.ok) return res;
+  return {
+    ...res,
+    data: (res.data ?? []).filter((p) => isProjectArchived(p)),
+  };
 }
 
 /**
@@ -3562,74 +3580,121 @@ export async function getTodayBriefing(
 /* ================================================================
  * ANALYTICS — Thống kê (AI service, không tốn lượt AI)
  * ----------------------------------------------------------
- * GET /analytics/overview?range=&by=&limit=
- * GET /analytics/breakdown?range=&by=&limit=
+ * GET /analytics/overview?range=&language=
+ * GET /analytics/breakdown?by=&range=&language=&project_id=&limit=
  *
- * - `range`: khoảng thời gian (vd "7d", "30d", "month").
- * - `by`   : chi tiết theo loại việc / khách / dự án / task.
- * - `limit`: giới hạn số dòng breakdown.
+ * ⚠️ Enum đúng theo OpenAPI của AI service:
+ *   - `range`   : "30d" | "90d" | "all"         (default "30d")
+ *   - `by`      : "project" | "client" | "task" (bắt buộc với breakdown)
+ *   - `language`: "vi" | "en"                  (default "vi")
+ * Gửi giá trị ngoài enum → BE trả 422 Unprocessable Entity.
  * ================================================================ */
 
-/** Khoảng thời gian của báo cáo. */
-export type AnalyticsRange = "7d" | "30d" | "90d" | "month" | "quarter";
+/** Khoảng thời gian của báo cáo (đúng enum BE). */
+export type AnalyticsRange = "30d" | "90d" | "all";
 
-/** Chiều chi tiết của báo cáo. */
-export type AnalyticsBreakdownBy = "domain" | "client" | "project" | "task";
+/** Chiều chi tiết của báo cáo (đúng enum BE). */
+export type AnalyticsBreakdownBy = "project" | "client" | "task";
 
-/** 1 dòng breakdown — mức hay ước thiếu theo 1 nhóm. */
+/** Ngôn ngữ cho phần text AI sinh ra. */
+export type AnalyticsLanguage = "vi" | "en";
+
+/** Tỉ lệ hoàn thành + số liệu tổng quan (BE trả về trong `completion`). */
+export interface AnalyticsCompletionDto {
+  total: number;
+  done: number;
+  skipped: number;
+  overdue_open: number;
+  /** 0–1 hoặc 0–100 tuỳ BE. */
+  completion_rate: number | null;
+  on_time_done: number;
+  on_time_rate: number | null;
+  text: string;
+}
+
+/** 1 điểm xu hướng theo tuần. */
+export interface AnalyticsWeekPointDto {
+  week_start: string;
+  factor: number;
+  samples: number;
+}
+
+/** Mức hay ước thiếu theo 1 domain (chỉ có trong overview). */
+export interface AnalyticsDomainDto {
+  domain_id: string;
+  domain_name: string;
+  samples: number;
+  confidence: "none" | "learning" | "confident";
+  factor: number | null;
+  direction: "slower" | "faster" | "accurate" | null;
+  percent: number | null;
+  text: string;
+  trend: AnalyticsWeekPointDto[];
+}
+
+/** 1 dòng breakdown. */
 export interface AnalyticsBreakdownItemDto {
-  /** Nhóm (tên domain / khách / dự án / task). */
-  name: string;
-  /** Mã nhóm nếu có. */
   id: string | null;
-  /** Tỉ lệ hoàn thành (0–1 hoặc 0–100 tuỳ BE). */
-  completion_rate: number;
-  /** Số task đã hoàn thành. */
-  completed_tasks: number;
-  /** Tổng số task. */
-  total_tasks: number;
-  /** Mức hay ước thiếu theo thói quen (phút). */
+  name: string;
+  project_name: string | null;
+  domain_name: string | null;
+  task_count: number;
+  missing_actual_count: number;
   estimated_minutes: number;
-  /** Phút thực tế đã dùng. */
   actual_minutes: number;
-  /** Xu hướng so với kỳ trước (%). */
-  trend: number[];
+  difference_percent: number;
+  estimate_source: "user" | "ai" | null;
+  completed_at: string | null;
+  /** Text mô tả, đã dịch sẵn theo `language`. */
+  text: string;
+}
+
+/** 1 nhận xét của AI. */
+export interface AnalyticsInsightDto {
+  code:
+    | "domain_slower"
+    | "domain_faster"
+    | "project_over"
+    | "project_under"
+    | "low_completion"
+    | "not_enough_data";
+  text: string;
 }
 
 /** Response của `/analytics/overview`. */
 export interface AnalyticsOverviewDto {
-  range: string;
-  /** Tỉ lệ hoàn thành tổng. */
-  completion_rate: number;
-  /** Mức hay ước thiếu (phút). */
-  estimated_minutes: number;
-  /** Phút thực tế. */
-  actual_minutes: number;
-  /** Số task hoàn thành / tổng số task. */
-  completed_tasks: number;
-  total_tasks: number;
-  /** Câu nhận xét do AI viết. */
-  insights: { text: string }[];
+  range: AnalyticsRange;
+  from: string | null;
+  to: string;
+  time_zone: string;
+  completion: AnalyticsCompletionDto;
+  domains: AnalyticsDomainDto[];
+  insights: AnalyticsInsightDto[];
 }
 
 /** Response của `/analytics/breakdown`. */
 export interface AnalyticsBreakdownDto {
-  range: string;
+  range: AnalyticsRange;
+  from: string | null;
+  to: string;
   by: AnalyticsBreakdownBy;
-  /** Các nhóm + mức hay ước thiếu theo loại việc. */
-  domains: {
-    /** Tên nhóm. */
-    text: string;
-    /** Mức hay ước thiếu (phút). */
-    estimated_minutes: number;
-    /** Phút thực tế. */
-    actual_minutes: number;
-    /** Tỉ lệ hoàn thành. */
-    completion_rate: number;
-    /** Xu hướng. */
-    trend: number[];
-  }[];
-  insights: { text: string }[];
+  items: AnalyticsBreakdownItemDto[];
+}
+
+/** Chuẩn hoá `range` về enum hợp lệ (BE trả 422 nếu sai). */
+function normalizeAnalyticsRange(v?: string): AnalyticsRange {
+  const key = (v ?? "").trim().toLowerCase();
+  if (key === "90d") return "90d";
+  if (key === "all") return "all";
+  return "30d";
+}
+
+/** Chuẩn hoá `by` về enum hợp lệ (BE trả 422 nếu sai). */
+function normalizeAnalyticsBy(v?: string): AnalyticsBreakdownBy {
+  const key = (v ?? "").trim().toLowerCase();
+  if (key === "client") return "client";
+  if (key === "task") return "task";
+  return "project";
 }
 
 /**
@@ -3638,42 +3703,38 @@ export interface AnalyticsBreakdownDto {
  */
 export async function getAnalyticsOverview(params?: {
   range?: AnalyticsRange;
-  by?: AnalyticsBreakdownBy;
-  limit?: number;
+  language?: AnalyticsLanguage;
 }): Promise<ApiResult<AnalyticsOverviewDto>> {
   const qs = new URLSearchParams();
-  if (params?.range) qs.set("range", params.range);
-  if (params?.by) qs.set("by", params.by);
-  if (params?.limit !== undefined) {
-    qs.set("limit", String(Math.max(1, Math.min(50, params.limit))));
-  }
-  const suffix = qs.toString();
-  return aiFetch<AnalyticsOverviewDto>(
-    `/analytics/overview${suffix ? `?${suffix}` : ""}`,
-    { method: "GET" },
-  );
+  qs.set("range", normalizeAnalyticsRange(params?.range));
+  qs.set("language", params?.language === "en" ? "en" : "vi");
+  return aiFetch<AnalyticsOverviewDto>(`/analytics/overview?${qs.toString()}`, {
+    method: "GET",
+  });
 }
 
 /**
- * GET /analytics/breakdown — chi tiết theo loại việc / khách / dự án / task.
+ * GET /analytics/breakdown — chi tiết theo dự án / khách / task.
  * Không tốn lượt AI.
  */
 export async function getAnalyticsBreakdown(params?: {
-  range?: AnalyticsRange;
   by?: AnalyticsBreakdownBy;
+  range?: AnalyticsRange;
+  language?: AnalyticsLanguage;
+  projectId?: string;
   limit?: number;
 }): Promise<ApiResult<AnalyticsBreakdownDto>> {
   const qs = new URLSearchParams();
-  if (params?.range) qs.set("range", params.range);
-  if (params?.by) qs.set("by", params.by);
+  qs.set("by", normalizeAnalyticsBy(params?.by));
+  qs.set("range", normalizeAnalyticsRange(params?.range));
+  qs.set("language", params?.language === "en" ? "en" : "vi");
+  if (params?.projectId) qs.set("project_id", params.projectId);
   if (params?.limit !== undefined) {
     qs.set("limit", String(Math.max(1, Math.min(50, params.limit))));
   }
-  const suffix = qs.toString();
-  return aiFetch<AnalyticsBreakdownDto>(
-    `/analytics/breakdown${suffix ? `?${suffix}` : ""}`,
-    { method: "GET" },
-  );
+  return aiFetch<AnalyticsBreakdownDto>(`/analytics/breakdown?${qs.toString()}`, {
+    method: "GET",
+  });
 }
 
 /* ================================================================
@@ -3767,6 +3828,66 @@ export async function listSubscriptionPlans(): Promise<
   ApiResult<SubscriptionPlanDto[]>
 > {
   return get<SubscriptionPlanDto[]>("/api/subscription-plans");
+}
+
+/* ============================================================
+ * Usage của user hiện tại (GET /api/me/usage)
+ * ----------------------------------------------------------
+ * Nguồn sự thật cho hạn mức gói: số project/nhóm đã dùng và hạn mức.
+ *
+ * ⚠️ KHÔNG hard-code tên gói / hạn mức ở FE — mọi thứ đọc từ đây.
+ *
+ * `projectLimit = null` → không giới hạn (gói Free / không có sub).
+ * `remainingProjects = null` → không giới hạn.
+ * ============================================================ */
+export interface MyUsageDto {
+  /** Tên gói hiện tại (do BE trả, không suy ra từ planId). */
+  planName: string | null;
+  /** null = không giới hạn. */
+  projectLimit: number | null;
+  /** Số project cá nhân (tương thích client cũ). */
+  projectsUsed: number;
+  /** Số project cá nhân đang dùng. */
+  personalProjectsUsed: number;
+  /** Số nhóm user làm CHỦ (owned) đang dùng. */
+  ownedGroupsUsed: number;
+  /** Tổng = personal + owned groups. */
+  totalProjectsUsed: number;
+  /** null = không giới hạn. */
+  remainingProjects: number | null;
+  /**
+   * null = không giới hạn.
+   *
+   * ⚠️ BE có thể KHÔNG trả field này (response mẫu trong spec chỉ có
+   * `storageLimitMb` + `storageUsedBytes`) → optional, FE fallback về
+   * `GET /api/subscription-plans` để lấy hạn mức của gói hiện tại.
+   */
+  aiCallLimit?: number | null;
+  /** Số lần gọi AI đã dùng trong chu kỳ hiện tại. */
+  aiCallsUsed?: number;
+  /** null = không giới hạn. */
+  storageLimitMb: number | null;
+  /** Dung lượng đã dùng (bytes). */
+  storageUsedBytes: number;
+  subscriptionStartAt: string | null;
+  subscriptionEndAt: string | null;
+  remainingDays: number | null;
+}
+
+export async function getMyUsage(): Promise<ApiResult<MyUsageDto>> {
+  return get<MyUsageDto>("/api/me/usage");
+}
+
+/**
+ * Đã hết hạn mức số project/nhóm chưa?
+ *
+ * - `projectLimit = null` → không giới hạn → `false`.
+ * - Không có subscription Active → BE trả `projectLimit = null` → `false`.
+ */
+export function isProjectQuotaReached(usage: MyUsageDto | null): boolean {
+  if (!usage) return false;
+  if (usage.projectLimit == null) return false;
+  return usage.totalProjectsUsed >= usage.projectLimit;
 }
 
 /* ============================================================

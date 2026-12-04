@@ -6,73 +6,73 @@ import { MetanoiaLogo } from "../../components/MetanoiaLogo";
 import "./admin.css";
 
 /**
- * Layout khu vực quản trị.
+ * Admin area layout.
  *
- * - Sidebar trái: điều hướng các module Admin.
- * - Header: breadcrumb + nút quay lại app + avatar Admin.
+ * - Left sidebar: navigation across the Admin modules.
+ * - Header: breadcrumb + button back to the app + Admin avatar.
  *
- * Toàn bộ class prefix `.adm-*` (xem `admin.css`).
+ * All class names use the `.adm-*` prefix (see `admin.css`).
  */
 
 interface AdminNavItem {
   to: string;
   label: string;
   icon: string;
-  /** Đường dẫn con cũng được coi là active (vd `/admin/users/abc`). */
+  /** Child paths also count as active (e.g. `/admin/users/abc`). */
   matchPrefix?: string;
-  /** Mô tả ngắn hiển thị dưới tiêu đề trang. */
+  /** Short description shown under the page title. */
   description?: string;
 }
 
 const ADMIN_NAV: AdminNavItem[] = [
   {
     to: "/admin",
-    label: "Tổng quan",
+    label: "Overview",
     icon: "dashboard",
     matchPrefix: "/admin",
-    description: "Số liệu doanh thu, người dùng và trạng thái gói đăng ký.",
+    description: "Revenue, user and subscription plan metrics.",
   },
   {
     to: "/admin/revenue",
-    label: "Doanh thu",
+    label: "Revenue",
     icon: "monitoring",
-    description: "Báo cáo doanh thu theo ngày, tháng hoặc gói đăng ký.",
+    description: "Revenue reports by day, month or subscription plan.",
   },
   {
     to: "/admin/users",
-    label: "Người dùng",
+    label: "Users",
     icon: "group",
-    description: "Tìm kiếm, đổi vai trò, khoá hoặc xoá tài khoản.",
+    description: "Search, change roles, lock or delete accounts.",
   },
   {
     to: "/admin/plans",
-    label: "Gói đăng ký",
+    label: "Subscription plans",
     icon: "workspace_premium",
-    description: "Tạo, chỉnh sửa và tắt các gói đăng ký.",
+    description: "Create, edit and disable subscription plans.",
   },
   {
     to: "/admin/transactions",
-    label: "Giao dịch & Hoá đơn",
+    label: "Transactions & Invoices",
     icon: "receipt_long",
-    description: "Theo dõi giao dịch thanh toán và hoá đơn đã phát hành.",
+    description: "Track payment transactions and issued invoices.",
   },
   {
     to: "/admin/groups",
-    label: "Nhóm",
+    label: "Groups",
     icon: "groups",
-    description: "Quản lý nhóm làm việc: thành viên, tiến độ, lưu trữ và khôi phục.",
+    description: "Manage work groups: members, progress, archiving and restoring.",
   },
   {
     to: "/admin/audit-logs",
-    label: "Nhật ký thao tác",
+    label: "Audit log",
     icon: "history",
-    description: "Mọi thay đổi do Admin thực hiện, kèm lý do thao tác.",
+    description: "Every change made by an Admin, together with the operation reason.",
   },
   {
     to: "/admin/maintenance",
-    label: "Bảo trì dữ liệu",
+    label: "Data maintenance",
     icon: "build",
-    description: "Kiểm tra toàn vẹn dữ liệu và đồng bộ trạng thái dự án.",
+    description: "Check data integrity and sync project status.",
   },
 ];
 
@@ -81,7 +81,7 @@ export function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  /** Module đang mở — dùng cho breadcrumb + mô tả trang. */
+  /** Currently open module — used for the breadcrumb + page description. */
   const activeItem = useMemo(() => {
     const exact = ADMIN_NAV.find((item) => item.to === location.pathname);
     if (exact) return exact;
@@ -113,7 +113,7 @@ export function AdminLayout() {
           <span className="adm-badge">Admin</span>
         </div>
 
-        <nav className="adm-nav" aria-label="Quản trị">
+        <nav className="adm-nav" aria-label="Admin">
           {ADMIN_NAV.map((item) => (
             <NavLink
               key={item.to}
@@ -139,7 +139,7 @@ export function AdminLayout() {
             <span className="material-symbols-outlined" aria-hidden="true">
               arrow_back
             </span>
-            Về METANOIA
+            Back to METANOIA
           </Link>
           <div className="adm-admin-card">
             <div className="adm-admin-card__top">
@@ -172,7 +172,7 @@ export function AdminLayout() {
               <span className="material-symbols-outlined" aria-hidden="true">
                 logout
               </span>
-              Đăng xuất
+              Log out
             </button>
           </div>
         </div>
@@ -184,8 +184,8 @@ export function AdminLayout() {
           <div className="adm-topbar__left">
             <span className="adm-topbar__eyebrow">METANOIA CONTROL</span>
             <span className="adm-topbar__divider" aria-hidden="true" />
-            {/* Breadcrumb module hiện tại */}
-            <nav className="adm-crumb" aria-label="Đường dẫn quản trị">
+            {/* Breadcrumb of the current module */}
+            <nav className="adm-crumb" aria-label="Admin path">
               <Link to="/admin" className="adm-crumb__link">
                 Admin
               </Link>
@@ -204,11 +204,11 @@ export function AdminLayout() {
               <span className="material-symbols-outlined" aria-hidden="true">
                 shield
               </span>
-              {isAdminUser(user) ? "Quản trị viên" : "Truy cập bị giới hạn"}
+              {isAdminUser(user) ? "Administrator" : "Restricted access"}
             </span>
             <span className="adm-topbar__divider" aria-hidden="true" />
             <span className="adm-live-dot" aria-hidden="true" />
-            <span className="adm-topbar__status">Hệ thống hoạt động</span>
+            <span className="adm-topbar__status">System operational</span>
           </div>
         </header>
 

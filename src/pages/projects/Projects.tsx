@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -14,12 +15,21 @@ import {
   createClient,
   createProject,
   filterProjects,
+  getMyUsage,
   getProjectProgress,
+  isProjectQuotaReached,
+  listArchivedProjects,
   listClients,
+  restoreProject,
   type ApiResult,
   type ClientDto,
+  type MyUsageDto,
   type ProjectDto,
 } from "../../lib/api-client";
+import {
+  ARCHIVE_PROJECT_CONFIRM,
+} from "../../lib/archived-state";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   firstError,
   todayDateInputValue,
@@ -247,6 +257,17 @@ export function ProjectsPage() {
    */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  /* ---------- Archive / Restore ---------- */
+  /** Project đang chờ xác nhận archive (null = không mở hộp thoại). */
+  const [archiveTarget, setArchiveTarget] = useState<Project | null>(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
+  /** Project đang chờ xác nhận restore. */
+  const [restoreTarget, setRestoreTarget] = useState<Project | null>(null);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  /** Usage gói hiện tại — dùng để chặn tạo mới khi hết hạn mức. */
+  const [usage, setUsage] = useState<MyUsageDto | null>(null);
+  /** Danh sách project đã archive — để user Restore. */
+  const [archivedProjects, setArchivedProjects] = useState<ProjectDto[]>([]);
   const [toast, setToast] = useState<{
     visible: boolean;
     text: string;
@@ -302,6 +323,42 @@ export function ProjectsPage() {
       cancelled = true;
     };
   }, []);
+
+  /**
+   * Nạp lại usage gói (`GET /api/me/usage`).
+   *
+   * Gọi lại sau khi tạo / archive / restore để số đếm luôn khớp với BE.
+   * Lỗi usage không chặn UI — chỉ dùng để disable nút tạo.
+   */
+  const refreshUsage = useCallback(async () => {
+    const res = await getMyUsage();
+    if (res.ok) setUsage(res.data);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetch pattern
+    void refreshUsage();
+  }, [refreshUsage]);
+
+  /** Nạp lại danh sách project (không đụng tới loading state của page). */
+  const reloadProjectList = useCallback(async () => {
+    const res = await filterProjects({});
+    if (res.ok) {
+      setProjects(res.data.map(dtoToProject));
+      void loadProgressFor(res.data.map((p) => p.id));
+    }
+  }, []);
+
+  /** Nạp danh sách project đã archive (để user Restore). */
+  const reloadArchivedProjects = useCallback(async () => {
+    const res = await listArchivedProjects();
+    if (res.ok) setArchivedProjects(res.data ?? []);
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data-fetch pattern
+    void reloadArchivedProjects();
+  }, [reloadArchivedProjects]);
 
   /**
    * Lấy progress thật cho từng project qua GET /api/projects/{id}/progress.
@@ -439,6 +496,9 @@ export function ProjectsPage() {
   /** Project có deadline gần nhất (bỏ project đã hoàn thành) — cho KPI. */
   const nearestDeadline = deadlineRows[0] ?? null;
 
+  /** Đã chạm hạn mức số project/nhóm theo gói chưa? */
+  const quotaReached = isProjectQuotaReached(usage);
+
   /** Có filter nào đang bật không — dùng để hiện nút "Clear". */
   const hasActiveFilter = filter !== "all" || clientFilter !== "" || search !== "";
 
@@ -497,6 +557,21 @@ export function ProjectsPage() {
     const form = e.currentTarget;
     const fd = new FormData(form);
 
+    /*
+     * Hạn mức số project/nhóm theo gói đang dùng.
+     *
+     * Backend vẫn là nơi quyết định cuối cùng — ta chỉ chặn sớm để user
+     * không điền cả form rồi mới nhận lỗi.
+     */
+    if (isProjectQuotaReached(usage)) {
+      showToast(
+        "You have reached your plan's project limit. Archive a project or upgrade your plan to create more.",
+        "error",
+        "error",
+      );
+      return;
+    }
+
     const name = (fd.get("name") as string)?.trim();
     const description = (fd.get("description") as string)?.trim() ?? "";
     const startDate = (fd.get("startDate") as string)?.trim();
@@ -550,6 +625,8 @@ export function ProjectsPage() {
     if (!res.ok) {
       // res.error is a string error code from BE; show a friendly message
       showToast(`Không tạo được dự án: ${res.error}`, "error", "error");
+      // Lỗi hết hạn mức → refresh usage để UI khớp với BE.
+      void refreshUsage();
       return;
     }
 
@@ -566,6 +643,8 @@ export function ProjectsPage() {
       "check_circle",
       "success",
     );
+    // Tạo xong → số project đã dùng thay đổi.
+    void refreshUsage();
   }
 
   /**
@@ -691,21 +770,60 @@ export function ProjectsPage() {
    * (Active / OnHold) đều dùng chung 2 nút: Manual decompose + AI chat.
    */
 
-  async function handleDeleteProject(projectId: string) {
+  /**
+   * Bấm "Archive project" trong menu → mở hộp thoại xác nhận.
+   *
+   * Chưa gọi API ngay — BE huỷ slot chưa hoàn tất nên cần user xác nhận.
+   */
+  function handleDeleteProject(projectId: string) {
     const p = projects.find((x) => x.id === projectId);
     setOpenMenuId(null);
     if (!p) return;
-    const res = await archiveProject(projectId);
+    setArchiveTarget(p);
+  }
+
+  /** Xác nhận archive → gọi API, cập nhật list + usage. */
+  async function confirmArchiveProject() {
+    if (!archiveTarget || archiveBusy) return;
+    setArchiveBusy(true);
+    const res = await archiveProject(archiveTarget.id);
+    setArchiveBusy(false);
     if (!res.ok) {
       showToast(
-        `Failed to archive "${p.name}": ${res.error ?? "unknown error"}`,
+        `Failed to archive "${archiveTarget.name}": ${res.error ?? "unknown error"}`,
         "error",
         "error",
       );
       return;
     }
-    setProjects((prev) => prev.filter((x) => x.id !== projectId));
-    showToast(`Project "${p.name}" has been archived`, "archive", "info");
+    setProjects((prev) => prev.filter((x) => x.id !== archiveTarget.id));
+    setArchiveTarget(null);
+    showToast(`Project "${archiveTarget.name}" has been archived`, "archive", "info");
+    // Archive xong → usage (project count) + lịch tổng hợp có thể đổi.
+    void refreshUsage();
+    void reloadProjectList();
+    void reloadArchivedProjects();
+  }
+
+  /** Xác nhận restore → gọi API, đưa project trở lại list. */
+  async function confirmRestoreProject() {
+    if (!restoreTarget || restoreBusy) return;
+    setRestoreBusy(true);
+    const res = await restoreProject(restoreTarget.id);
+    setRestoreBusy(false);
+    if (!res.ok) {
+      showToast(
+        `Failed to restore "${restoreTarget.name}": ${res.error ?? "unknown error"}`,
+        "error",
+        "error",
+      );
+      return;
+    }
+    setRestoreTarget(null);
+    showToast(`Project "${restoreTarget.name}" has been restored`, "unarchive", "success");
+    void refreshUsage();
+    void reloadProjectList();
+    void reloadArchivedProjects();
   }
 
   // Đóng dropdown khi click ra ngoài.
@@ -759,6 +877,12 @@ export function ProjectsPage() {
               className="proj-btn proj-btn--primary"
               onClick={() => setModalOpen(true)}
               id="open-new-project-btn"
+              disabled={quotaReached}
+              title={
+                quotaReached
+                  ? "You have reached your plan's project limit. Archive a project or upgrade your plan to create more."
+                  : undefined
+              }
             >
               <span className="material-symbols-outlined proj-btn-icon proj-btn-icon--rotate">
                 add
@@ -1325,6 +1449,51 @@ export function ProjectsPage() {
             </div>
           ) : null}
         </section>
+
+        {/* ================= Dự án đã lưu trữ ================= */}
+        {archivedProjects.length > 0 && (
+          <section className="proj-section proj-archived">
+            <div className="proj-section-head">
+              <div className="proj-section-head-left">
+                <h2 className="proj-section-title">
+                  <span className="material-symbols-outlined">inventory_2</span>
+                  Archived projects
+                  <span className="proj-section-pill">
+                    {archivedProjects.length}
+                  </span>
+                </h2>
+                <p className="proj-section-hint">
+                  Archived projects are read-only. Restore one to make it active
+                  again.
+                </p>
+              </div>
+            </div>
+            <ul className="proj-archived-list">
+              {archivedProjects.map((p) => (
+                <li key={p.id} className="proj-archived-item">
+                  <div className="proj-archived-body">
+                    <span className="proj-archived-name">{p.name}</span>
+                    <span className="proj-archived-meta">
+                      <span className="material-symbols-outlined">lock</span>
+                      Archived · read-only
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="proj-btn proj-btn--ghost proj-btn--sm"
+                    onClick={() => setRestoreTarget(dtoToProject(p))}
+                    disabled={restoreBusy}
+                  >
+                    <span className="material-symbols-outlined proj-btn-icon">
+                      unarchive
+                    </span>
+                    <span>Restore</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         </div>
       </div>
 
@@ -1931,6 +2100,28 @@ export function ProjectsPage() {
         </span>
         <span>{toast.text}</span>
       </div>
+
+      {/* ================= Archive / Restore ================= */}
+      <ConfirmDialog
+        open={archiveTarget !== null}
+        title={`Archive "${archiveTarget?.name ?? ""}"?`}
+        message={ARCHIVE_PROJECT_CONFIRM}
+        confirmLabel="Archive project"
+        busyLabel="Archiving…"
+        busy={archiveBusy}
+        onConfirm={() => void confirmArchiveProject()}
+        onCancel={() => setArchiveTarget(null)}
+      />
+      <ConfirmDialog
+        open={restoreTarget !== null}
+        title={`Restore "${restoreTarget?.name ?? ""}"?`}
+        message="Restoring makes this project active again. Cancelled schedules and requests are not reactivated — you will need to schedule them again."
+        confirmLabel="Restore project"
+        busyLabel="Restoring…"
+        busy={restoreBusy}
+        onConfirm={() => void confirmRestoreProject()}
+        onCancel={() => setRestoreTarget(null)}
+      />
     </div>
   );
 }

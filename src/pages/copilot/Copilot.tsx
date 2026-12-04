@@ -102,7 +102,7 @@ export function CopilotPage() {
       return;
     }
     if (item.scope === "task" && item.task?.id) {
-      toast.info("Chat theo task đã được gộp vào chat dự án.");
+      toast.info("The task chat was merged into the project chat.");
       return;
     }
     await openConversationById(item.conversation_id);
@@ -122,7 +122,7 @@ export function CopilotPage() {
 
       {/* ============ Cột giữa ============ */}
       <ChatFrame
-        projectName={project?.name ?? "Màn chat AI"}
+        projectName={project?.name ?? "AI chat"}
         screenState={screenState}
         hasDraft={!!latestDraft && latestDraft.applied !== true}
         messages={messages}
@@ -204,10 +204,10 @@ export function CopilotPage() {
                 <span className="material-symbols-outlined aic-spin">
                   progress_activity
                 </span>
-                Đang xếp lịch…
+                Scheduling…
               </>
             ) : (
-              "Xếp lịch"
+              "Schedule"
             )}
           </button>
         </div>
@@ -219,28 +219,28 @@ export function CopilotPage() {
           className="aic-modal"
           role="dialog"
           aria-modal="true"
-          aria-label="Tạo dự án mới"
+          aria-label="Create a new project"
         >
           <div
             className="aic-modal__backdrop"
             onClick={() => setNewProjectOpen(false)}
           />
           <form className="aic-modal__card" onSubmit={handleCreateProject} noValidate>
-            <h2 className="aic-modal__title">Dự án mới</h2>
+            <h2 className="aic-modal__title">New project</h2>
 
             <label className="aic-field">
-              <span className="aic-field__label">Tên dự án</span>
+              <span className="aic-field__label">Project name</span>
               <input
                 className="aic-field__input"
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
-                placeholder="VD: Website bán hàng cho Lan Anh"
+                placeholder="E.g. E-commerce website for Lan Anh"
                 autoFocus
               />
             </label>
 
             <label className="aic-field">
-              <span className="aic-field__label">Hạn</span>
+              <span className="aic-field__label">Due date</span>
               <input
                 type="date"
                 className="aic-field__input"
@@ -262,14 +262,14 @@ export function CopilotPage() {
                 className="aic-btn aic-btn--secondary"
                 onClick={() => setNewProjectOpen(false)}
               >
-                Huỷ
+                Cancel
               </button>
               <button
                 type="submit"
                 className="aic-btn aic-btn--primary"
                 disabled={creating}
               >
-                {creating ? "Đang tạo…" : "Tạo dự án"}
+                {creating ? "Creating…" : "Create project"}
               </button>
             </div>
           </form>

@@ -439,6 +439,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Tên người được giao việc con (việc con của người khác → không bấm giờ được). */
+.mgt-sub-assignee {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-dim, #a5a5a5);
+  white-space: nowrap;
+}
+
 /* ===========================================================
  * Running badge
  * =========================================================== */
@@ -839,6 +847,11 @@
   font-weight: 600;
 }
 
+/* Cảnh báo trong hộp thoại (VD: không có việc con nào để bấm giờ). */
+.mgt-modal-text--warn {
+  color: #e3b341;
+}
+
 .mgt-modal-sub {
   margin-bottom: 18px;
   font-size: 13px;
@@ -979,6 +992,18 @@
 
 .mgt-slot-option:hover {
   border-color: rgba(0, 217, 146, 0.45);
+}
+
+/* Lựa chọn không dùng được (VD: việc con giao cho người khác). */
+.mgt-slot-option--disabled,
+.mgt-slot-option--disabled:hover {
+  cursor: not-allowed;
+  opacity: 0.55;
+  border-color: var(--hairline, #3d3a39);
+}
+
+.mgt-slot-option input:disabled {
+  cursor: not-allowed;
 }
 
 .mgt-slot-option input {

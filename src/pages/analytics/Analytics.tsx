@@ -10,24 +10,23 @@ import {
 import "./analytics.css";
 
 /* ===========================================================
- * Thống kê — Route: /analytics
+ * Analytics — Route: /analytics
  *
- * 2 endpoint của AI service (không tốn lượt AI):
- *   GET /analytics/overview?range=&by=&limit=
- *   GET /analytics/breakdown?range=&by=&limit=
+ * 2 endpoints of the AI service (no AI credits):
+ *   GET /analytics/overview?range=&language=
+ *   GET /analytics/breakdown?by=&range=&language=&limit=
  *
- * Hiển thị:
- *   - Tỉ lệ hoàn thành
- *   - Mức hay ước thiếu theo loại việc (`domains[].text`, `trend[]`)
- *   - `insights[].text` — nhận xét do AI viết
- *   - Chia theo khách / dự án / task (đổi `by`)
+ * ⚠️ Enums must match the AI service OpenAPI exactly, otherwise
+ *    the backend answers 422 (Unprocessable Entity):
+ *      range: 30d | 90d | all
+ *      by   : project | client | task
  *
  * Scope class prefix `.ana-*`.
  * =========================================================== */
 
 /* ---------- helpers ---------- */
 
-/** "2h 05" / "45m" — định dạng phút. */
+/** "2h 05" / "45m" — format minutes. */
 function fmtMinutes(m: number | null | undefined): string {
   if (m === null || m === undefined || !Number.isFinite(m)) return "—";
   if (m <= 0) return "0m";
@@ -38,40 +37,50 @@ function fmtMinutes(m: number | null | undefined): string {
   return `${h}h ${String(r).padStart(2, "0")}`;
 }
 
-/** Tỉ lệ 0–1 → phần trăm. */
+/** Rate 0–1 → percentage. */
 function fmtPct(rate: number | null | undefined): string {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) return "—";
-  // BE có thể trả 0–1 hoặc 0–100 → chuẩn hoá về %.
+  // The backend may return 0–1 or 0–100 → normalise to %.
   const pct = rate <= 1 ? rate * 100 : rate;
   return `${Math.round(pct)}%`;
 }
 
-/** Chuẩn hoá tỉ lệ về 0–1 để dùng cho width. */
+/** Normalise a rate to 0–1 so it can be used as a bar width. */
 function normRate(rate: number | null | undefined): number {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) return 0;
   const pct = rate <= 1 ? rate * 100 : rate;
   return Math.max(0, Math.min(100, pct));
 }
 
-/* ---------- Bộ lọc ---------- */
+/** "27 Oct 2026" — compact, locale-independent. */
+function fmtDate(v: string | null | undefined): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return v;
+  return d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/* ---------- filters ---------- */
 
 const RANGES: Array<{ id: AnalyticsRange; label: string }> = [
-  { id: "7d", label: "7 ngày" },
-  { id: "30d", label: "30 ngày" },
-  { id: "90d", label: "90 ngày" },
-  { id: "month", label: "Tháng này" },
+  { id: "30d", label: "30 days" },
+  { id: "90d", label: "90 days" },
+  { id: "all", label: "All time" },
 ];
 
 const BY_OPTIONS: Array<{ id: AnalyticsBreakdownBy; label: string }> = [
-  { id: "domain", label: "Loại việc" },
-  { id: "client", label: "Khách hàng" },
-  { id: "project", label: "Dự án" },
+  { id: "project", label: "Project" },
+  { id: "client", label: "Client" },
   { id: "task", label: "Task" },
 ];
 
 export function AnalyticsPage() {
   const [range, setRange] = useState<AnalyticsRange>("30d");
-  const [by, setBy] = useState<AnalyticsBreakdownBy>("domain");
+  const [by, setBy] = useState<AnalyticsBreakdownBy>("project");
   const [limit, setLimit] = useState(10);
 
   const [overview, setOverview] = useState<AnalyticsOverviewDto | null>(null);
@@ -84,8 +93,8 @@ export function AnalyticsPage() {
     setLoading(true);
     setError(null);
     const [ovRes, bdRes] = await Promise.all([
-      getAnalyticsOverview({ range, by, limit }),
-      getAnalyticsBreakdown({ range, by, limit }),
+      getAnalyticsOverview({ range, language: "en" }),
+      getAnalyticsBreakdown({ by, range, language: "en", limit }),
     ]);
     setLoading(false);
 
@@ -97,7 +106,7 @@ export function AnalyticsPage() {
     if (bdRes.ok) setBreakdown(bdRes.data);
   }, [range, by, limit]);
 
-  // setState chỉ chạy SAU await → không vi phạm react-hooks/set-state-in-effect.
+  // setState only runs AFTER await → does not violate react-hooks/set-state-in-effect.
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -111,29 +120,41 @@ export function AnalyticsPage() {
 
   /* ---------- derived ---------- */
 
-  /** Số liệu tổng quan — fallback về breakdown khi overview thiếu. */
+  /** Headline numbers — taken from `completion`, falling back to zeros. */
   const stats = useMemo(() => {
-    const o = overview;
+    const c = overview?.completion;
     return {
-      completion: normRate(o?.completion_rate),
-      estimated: o?.estimated_minutes ?? 0,
-      actual: o?.actual_minutes ?? 0,
-      completed: o?.completed_tasks ?? 0,
-      total: o?.total_tasks ?? 0,
+      completion: normRate(c?.completion_rate),
+      onTime: normRate(c?.on_time_rate),
+      done: c?.done ?? 0,
+      total: c?.total ?? 0,
+      skipped: c?.skipped ?? 0,
+      overdue: c?.overdue_open ?? 0,
     };
   }, [overview]);
 
-  /** Độ lệch giữa ước lượng và thực tế (phút). */
-  const bias = stats.actual - stats.estimated;
+  /** Estimated vs actual minutes — summed from the breakdown rows. */
+  const minutes = useMemo(() => {
+    const items = breakdown?.items ?? [];
+    const estimated = items.reduce((s, i) => s + (i.estimated_minutes ?? 0), 0);
+    const actual = items.reduce((s, i) => s + (i.actual_minutes ?? 0), 0);
+    return { estimated, actual, diff: actual - estimated };
+  }, [breakdown]);
 
-  /** Nhận xét AI — gộp từ overview + breakdown, khử trùng. */
+  /**
+   * AI insights — chỉ lấy `insights` của overview.
+   *
+   * ⚠️ `breakdown.items[].text` là mô tả riêng từng dòng (VD "Dự án X chậm
+   * hơn 12%"), không phải nhận xét tổng quát → không gộp vào đây để tránh
+   * danh sách bị dài lê thê.
+   */
   const insights = useMemo(() => {
-    const list = [
-      ...(overview?.insights ?? []).map((i) => i.text),
-      ...(breakdown?.insights ?? []).map((i) => i.text),
-    ].filter(Boolean);
+    const list = (overview?.insights ?? []).map((i) => i.text).filter(Boolean);
     return Array.from(new Set(list));
-  }, [overview, breakdown]);
+  }, [overview]);
+
+  const byLabel =
+    BY_OPTIONS.find((o) => o.id === by)?.label.toLowerCase() ?? "project";
 
   return (
     <section className="ana">
@@ -143,19 +164,19 @@ export function AnalyticsPage() {
           <div className="ana-header-text">
             <span className="ana-eyebrow">
               <span className="material-symbols-outlined">query_stats</span>
-              Thống kê
+              Analytics
             </span>
-            <h1 className="ana-title">Bạn làm việc hiệu quả ra sao?</h1>
+            <h1 className="ana-title">How effective is your work?</h1>
             <p className="ana-subtitle">
-              AI so sánh ước lượng với thực tế để chỉ ra chỗ bạn hay bị
-              kéo dài — và chỗ bạn đang làm tốt hơn cả dự tính.
+              AI compares your estimates with reality to show where you tend to
+              run late — and where you beat your own plan.
             </p>
           </div>
         </header>
 
-        {/* ============ Bộ lọc ============ */}
+        {/* ============ Filters ============ */}
         <div className="ana-filters">
-          <div className="ana-chip-group" role="group" aria-label="Khoảng thời gian">
+          <div className="ana-chip-group" role="group" aria-label="Time range">
             {RANGES.map((r) => (
               <button
                 key={r.id}
@@ -170,14 +191,12 @@ export function AnalyticsPage() {
               </button>
             ))}
           </div>
-          <div className="ana-chip-group" role="group" aria-label="Chia theo">
+          <div className="ana-chip-group" role="group" aria-label="Break down by">
             {BY_OPTIONS.map((o) => (
               <button
                 key={o.id}
                 type="button"
-                className={
-                  "ana-chip" + (by === o.id ? " ana-chip--on" : "")
-                }
+                className={"ana-chip" + (by === o.id ? " ana-chip--on" : "")}
                 onClick={() => setBy(o.id)}
                 disabled={loading}
               >
@@ -197,7 +216,7 @@ export function AnalyticsPage() {
               onClick={() => void load()}
             >
               <span className="material-symbols-outlined">refresh</span>
-              Thử lại
+              Try again
             </button>
           </div>
         )}
@@ -207,14 +226,14 @@ export function AnalyticsPage() {
             <span className="material-symbols-outlined ana-spin">
               progress_activity
             </span>
-            <p>Đang tải thống kê…</p>
+            <p>Loading analytics…</p>
           </div>
         ) : (
           <>
             {/* ============ KPI ============ */}
             <div className="ana-kpis">
               <div className="ana-kpi">
-                <span className="ana-kpi-label">Tỉ lệ hoàn thành</span>
+                <span className="ana-kpi-label">Completion rate</span>
                 <span className="ana-kpi-value">{fmtPct(stats.completion)}</span>
                 <div className="ana-kpi-bar">
                   <div
@@ -223,44 +242,54 @@ export function AnalyticsPage() {
                   />
                 </div>
                 <span className="ana-kpi-foot">
-                  {stats.completed}/{stats.total} task
+                  {stats.done}/{stats.total} tasks
                 </span>
               </div>
 
               <div className="ana-kpi">
-                <span className="ana-kpi-label">Mức hay ước thiếu</span>
-                <span className="ana-kpi-value">{fmtMinutes(stats.estimated)}</span>
+                <span className="ana-kpi-label">On-time rate</span>
+                <span className="ana-kpi-value">{fmtPct(stats.onTime)}</span>
                 <span className="ana-kpi-foot">
-                  Thực tế {fmtMinutes(stats.actual)}
+                  {stats.overdue} overdue · {stats.skipped} skipped
                 </span>
               </div>
 
               <div className="ana-kpi">
-                <span className="ana-kpi-label">Chênh lệch</span>
+                <span className="ana-kpi-label">Estimated vs actual</span>
+                <span className="ana-kpi-value">
+                  {fmtMinutes(minutes.estimated)}
+                </span>
+                <span className="ana-kpi-foot">
+                  Actual {fmtMinutes(minutes.actual)}
+                </span>
+              </div>
+
+              <div className="ana-kpi">
+                <span className="ana-kpi-label">Difference</span>
                 <span
                   className={
                     "ana-kpi-value " +
-                    (bias > 0
+                    (minutes.diff > 0
                       ? "ana-kpi-value--over"
-                      : bias < 0
+                      : minutes.diff < 0
                         ? "ana-kpi-value--under"
                         : "")
                   }
                 >
-                  {bias > 0 ? "+" : ""}
-                  {fmtMinutes(Math.abs(bias))}
+                  {minutes.diff > 0 ? "+" : ""}
+                  {fmtMinutes(Math.abs(minutes.diff))}
                 </span>
                 <span className="ana-kpi-foot">
-                  {bias > 0
-                    ? "Hay kéo dài hơn dự tính"
-                    : bias < 0
-                      ? "Làm nhanh hơn dự tính"
-                      : "Khớp dự tính"}
+                  {minutes.diff > 0
+                    ? "Usually runs longer than planned"
+                    : minutes.diff < 0
+                      ? "Usually faster than planned"
+                      : "Matches the plan"}
                 </span>
               </div>
 
               <div className="ana-kpi">
-                <span className="ana-kpi-label">Số dòng chi tiết</span>
+                <span className="ana-kpi-label">Detail rows</span>
                 <input
                   type="number"
                   className="ana-limit"
@@ -275,20 +304,20 @@ export function AnalyticsPage() {
                       ),
                     )
                   }
-                  aria-label="Số dòng chi tiết"
+                  aria-label="Detail rows"
                 />
-                <span className="ana-kpi-foot">Tối đa 50</span>
+                <span className="ana-kpi-foot">Max 50</span>
               </div>
             </div>
 
-            {/* ============ Nhận xét AI ============ */}
+            {/* ============ AI insights ============ */}
             {insights.length > 0 && (
               <div className="ana-card">
                 <div className="ana-card-head">
                   <span className="material-symbols-outlined ana-card-icon">
                     auto_awesome
                   </span>
-                  <h2 className="ana-card-title">AI nhận xét</h2>
+                  <h2 className="ana-card-title">AI insights</h2>
                 </div>
                 <ul className="ana-insights">
                   {insights.map((t, i) => (
@@ -301,6 +330,77 @@ export function AnalyticsPage() {
               </div>
             )}
 
+            {/* ============ Domains (bias per domain) ============ */}
+            {(overview?.domains ?? []).length > 0 && (
+              <div className="ana-card">
+                <div className="ana-card-head">
+                  <span className="material-symbols-outlined ana-card-icon">
+                    donut_large
+                  </span>
+                  <h2 className="ana-card-title">Bias by domain</h2>
+                </div>
+                <ul className="ana-domains">
+                  {(overview?.domains ?? []).map((d) => {
+                    const pct = d.percent ?? 0;
+                    return (
+                      <li className="ana-domain" key={d.domain_id}>
+                        <div className="ana-domain-head">
+                          <span className="ana-domain-name">{d.domain_name}</span>
+                          <span className="ana-domain-rate">
+                            {d.percent === null ? "—" : `${pct > 0 ? "+" : ""}${pct}%`}
+                          </span>
+                        </div>
+                        <div className="ana-domain-bar">
+                          <div
+                            className="ana-domain-bar-fill"
+                            style={{ width: `${Math.min(100, Math.abs(pct))}%` }}
+                          />
+                        </div>
+                        <div className="ana-domain-foot">
+                          <span>
+                            {d.direction === "slower"
+                              ? "Runs slower"
+                              : d.direction === "faster"
+                                ? "Runs faster"
+                                : "Accurate"}
+                          </span>
+                          <span>
+                            {d.samples} sample{d.samples === 1 ? "" : "s"}
+                          </span>
+                          <span className="ana-domain-conf">
+                            {d.confidence}
+                          </span>
+                        </div>
+                        {(d.trend ?? []).length > 0 && (
+                          <div
+                            className="ana-trend"
+                            role="img"
+                            aria-label={`Trend for ${d.domain_name}`}
+                          >
+                            {d.trend.map((p) => {
+                              const max = Math.max(
+                                ...d.trend.map((x) => Math.abs(x.factor)),
+                                1,
+                              );
+                              const h = Math.max(6, (Math.abs(p.factor) / max) * 28);
+                              return (
+                                <span
+                                  className="ana-trend-bar"
+                                  key={p.week_start}
+                                  style={{ height: `${h}px` }}
+                                  title={`${fmtDate(p.week_start)} · ${p.factor.toFixed(2)} · ${p.samples} samples`}
+                                />
+                              );
+                            })}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             {/* ============ Breakdown ============ */}
             <div className="ana-card">
               <div className="ana-card-head">
@@ -308,23 +408,35 @@ export function AnalyticsPage() {
                   bar_chart
                 </span>
                 <h2 className="ana-card-title">
-                  Mức hay ước thiếu theo{" "}
-                  {BY_OPTIONS.find((o) => o.id === by)?.label.toLowerCase()}
+                  Estimated vs actual by {byLabel}
                 </h2>
               </div>
 
-              {(breakdown?.domains ?? []).length === 0 ? (
-                <p className="ana-empty">Chưa có dữ liệu trong khoảng thời gian này.</p>
+              {(breakdown?.items ?? []).length === 0 ? (
+                <p className="ana-empty">No data for this time range.</p>
               ) : (
                 <ul className="ana-domains">
-                  {(breakdown?.domains ?? []).map((d, i) => {
-                    const rate = normRate(d.completion_rate);
-                    const diff = (d.actual_minutes ?? 0) - (d.estimated_minutes ?? 0);
+                  {(breakdown?.items ?? []).map((it, i) => {
+                    const diff = (it.actual_minutes ?? 0) - (it.estimated_minutes ?? 0);
+                    const rate = Math.min(
+                      100,
+                      Math.max(
+                        0,
+                        it.estimated_minutes > 0
+                          ? (it.actual_minutes / it.estimated_minutes) * 100
+                          : 0,
+                      ),
+                    );
                     return (
-                      <li className="ana-domain" key={`${d.text}-${i}`}>
+                      <li className="ana-domain" key={it.id ?? `${it.name}-${i}`}>
                         <div className="ana-domain-head">
-                          <span className="ana-domain-name">{d.text}</span>
-                          <span className="ana-domain-rate">{fmtPct(d.completion_rate)}</span>
+                          <span className="ana-domain-name">
+                            {it.name || it.project_name || it.domain_name || "—"}
+                          </span>
+                          <span className="ana-domain-rate">
+                            {it.difference_percent > 0 ? "+" : ""}
+                            {it.difference_percent}%
+                          </span>
                         </div>
                         <div className="ana-domain-bar">
                           <div
@@ -333,8 +445,8 @@ export function AnalyticsPage() {
                           />
                         </div>
                         <div className="ana-domain-foot">
-                          <span>Ước {fmtMinutes(d.estimated_minutes)}</span>
-                          <span>Thực {fmtMinutes(d.actual_minutes)}</span>
+                          <span>Est {fmtMinutes(it.estimated_minutes)}</span>
+                          <span>Actual {fmtMinutes(it.actual_minutes)}</span>
                           <span
                             className={
                               "ana-domain-diff " +
@@ -349,33 +461,21 @@ export function AnalyticsPage() {
                             {fmtMinutes(Math.abs(diff))}
                           </span>
                         </div>
-                        {/* Trend — biểu đồ mini bằng thanh */}
-                        {(d.trend ?? []).length > 0 && (
-                          <div
-                            className="ana-trend"
-                            role="img"
-                            aria-label={`Xu hướng ${d.text}`}
-                          >
-                            {d.trend.map((v, k) => {
-                              const max = Math.max(
-                                ...d.trend.map((x) => Math.abs(x)),
-                                1,
-                              );
-                              const h = Math.max(
-                                6,
-                                (Math.abs(v) / max) * 28,
-                              );
-                              return (
-                                <span
-                                  className="ana-trend-bar"
-                                  key={k}
-                                  style={{ height: `${h}px` }}
-                                  title={String(v)}
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
+                        <div className="ana-domain-foot">
+                          <span>
+                            {it.task_count} task{it.task_count === 1 ? "" : "s"}
+                          </span>
+                          {it.estimate_source && (
+                            <span className="ana-domain-conf">
+                              {it.estimate_source === "user" ? "your estimate" : "AI estimate"}
+                            </span>
+                          )}
+                          {it.completed_at && (
+                            <span className="ana-domain-conf">
+                              {fmtDate(it.completed_at)}
+                            </span>
+                          )}
+                        </div>
                       </li>
                     );
                   })}

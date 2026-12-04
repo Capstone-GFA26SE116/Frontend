@@ -1,19 +1,19 @@
 /**
- * Hằng số + hook dùng chung cho khu vực quản trị.
+ * Shared constants + hooks for the admin area.
  *
- * Tách riêng khỏi `admin-shared.tsx` để tuân thủ rule
- * `react-refresh/only-export-components` (file component chỉ export component).
+ * Kept apart from `admin-shared.tsx` to follow the rule
+ * `react-refresh/only-export-components` (a component file only exports components).
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** Trạng thái toast hiển thị trên trang Admin. */
+/** Toast state shown on Admin pages. */
 export interface AdminToastState {
   visible: boolean;
   message: string;
   tone: "success" | "error" | "info";
 }
 
-/** Giá trị toast rỗng — dùng làm state khởi tạo. */
+/** Empty toast value — used as the initial state. */
 export const EMPTY_TOAST: AdminToastState = {
   visible: false,
   message: "",
@@ -21,7 +21,7 @@ export const EMPTY_TOAST: AdminToastState = {
 };
 
 /**
- * Hook nhỏ: copy vào clipboard + báo đã copy.
+ * Small hook: copy to clipboard + notify on copy.
  */
 export function useCopyToClipboard() {
   const [copied, setCopied] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function useCopyToClipboard() {
 }
 
 /**
- * Hook: đóng menu khi click ra ngoài.
+ * Hook: close a menu when clicking outside.
  */
 export function useOutsideClick<T extends HTMLElement>(
   onOutside: () => void,

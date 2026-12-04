@@ -64,3 +64,45 @@ export function selectedRows(rows: PlanRows, excluded: ReadonlySet<string>): Pla
     tasks: rows.tasks.filter(keep),
   };
 }
+
+/**
+ * Kiểm tra hạn chót trong file Excel có vượt quá deadline của dự án không.
+ *
+ * - Hạn chót cột mốc không được sau deadline của dự án.
+ * - Hạn chót việc không được sau deadline của dự án (có thể trùng hạn cột mốc).
+ *
+ * @returns Danh sách thông báo lỗi (tiếng Anh), rỗng = hợp lệ.
+ */
+export function planDeadlineErrors(rows: PlanRows): string[] {
+  const problems: string[] = [];
+
+  const projectDeadline = new Map<string, string>();
+  for (const project of rows.projects) {
+    const key = projectKey(project);
+    if (key && project.deadline) projectDeadline.set(key, project.deadline.slice(0, 10));
+  }
+
+  for (const milestone of rows.milestones) {
+    const key = projectKey(milestone);
+    const projectDue = projectDeadline.get(key);
+    if (!projectDue || !milestone.deadline) continue;
+    if (milestone.deadline.slice(0, 10) > projectDue) {
+      problems.push(
+        `Milestone "${milestone.name || milestone.source}" is due after the project deadline.`,
+      );
+    }
+  }
+
+  for (const task of rows.tasks) {
+    const key = projectKey(task);
+    const projectDue = projectDeadline.get(key);
+    if (!projectDue || !task.deadline) continue;
+    if (task.deadline.slice(0, 10) > projectDue) {
+      problems.push(
+        `Task "${task.name || task.source}" is due after the project deadline.`,
+      );
+    }
+  }
+
+  return problems;
+}

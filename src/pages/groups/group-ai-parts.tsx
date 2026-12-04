@@ -305,12 +305,12 @@ export function GroupChatFrame({
         {loading && (
           <div className="aic-msg aic-msg--ai">
             <div className="aic-bubble aic-bubble--ai">
-              <span className="aic-typing" aria-label="Đang tải cuộc trò chuyện">
+              <span className="aic-typing" aria-label="Loading the conversation">
                 <i />
                 <i />
                 <i />
               </span>
-              <span className="aic-typing__text">Đang mở cuộc trò chuyện…</span>
+              <span className="aic-typing__text">Opening the conversation…</span>
             </div>
           </div>
         )}
@@ -333,12 +333,12 @@ export function GroupChatFrame({
         {thinking && (
           <div className="aic-msg aic-msg--ai">
             <div className="aic-bubble aic-bubble--ai">
-              <span className="aic-typing" aria-label="AI đang trả lời">
+              <span className="aic-typing" aria-label="AI is replying">
                 <i />
                 <i />
                 <i />
               </span>
-              <span className="aic-typing__text">AI đang phân tích brief…</span>
+              <span className="aic-typing__text">AI is analysing the brief…</span>
             </div>
           </div>
         )}
@@ -365,7 +365,7 @@ export function GroupChatFrame({
       <div className="aic-mid__composer">
         <div className="aic-compose">
           <label className="aic-visually-hidden" htmlFor="gai-msg-input">
-            Nhắn cho AI
+            Message AI
           </label>
           <textarea
             ref={composerRef}
@@ -394,7 +394,7 @@ export function GroupChatFrame({
             onClick={onSend}
             disabled={busy || archived || !draftText.trim()}
           >
-            Gửi
+            Send
           </button>
 
           <button
@@ -404,10 +404,10 @@ export function GroupChatFrame({
             disabled={busy || archived}
           >
             {thinking
-              ? "Đang lên kế hoạch…"
+              ? "Planning…"
               : hasDraft
-                ? "Cập nhật kế hoạch"
-                : "Lên kế hoạch"}
+                ? "Update the plan"
+                : "Create a plan"}
           </button>
         </div>
 
@@ -485,15 +485,15 @@ function GroupChatMessage({
               <NotesGroup tone="ok" label="Clear" items={notes?.clear ?? []} />
               <NotesGroup
                 tone="muted"
-                label="Còn thiếu"
+                label="Missing"
                 items={notes?.missing ?? []}
               />
               <NotesGroup
                 tone="muted"
-                label="Nên hỏi"
+                label="Ask about"
                 items={notes?.questions ?? []}
               />
-              <NotesGroup tone="warn" label="Rủi ro" items={notes?.risks ?? []} />
+              <NotesGroup tone="warn" label="Risks" items={notes?.risks ?? []} />
             </div>
           )}
 
@@ -502,8 +502,8 @@ function GroupChatMessage({
               type="button"
               className="aic-copy"
               onClick={() => void navigator.clipboard?.writeText(message.content)}
-              aria-label="Sao chép nội dung"
-              title="Sao chép"
+              aria-label="Copy content"
+              title="Copy"
             >
               <span className="material-symbols-outlined">content_copy</span>
             </button>
@@ -608,7 +608,7 @@ function GroupDraftPreview({
           account_tree
         </span>
         <span className="aic-draft__summary">
-          Bản nháp: {msCount} cột mốc · {taskCount} việc ·{" "}
+          Draft: {msCount} milestones · {taskCount} tasks ·{" "}
           {fmtMinutes(draft.total_estimated_minutes)}
         </span>
       </div>
@@ -675,6 +675,8 @@ export interface GroupDraftPanelProps {
   savedTasks?: Record<string, string>;
   groupPath: string;
   error: string | null;
+  /** Deadline của nhóm — hạn chót cột mốc không được vượt quá mốc này. */
+  groupDeadline?: string | null;
   busyConflict?: {
     taskKey: string;
     milestoneKey: string;
@@ -705,6 +707,7 @@ export const GroupDraftPanel = forwardRef<
     savedTasks,
     groupPath,
     error,
+    groupDeadline,
     busyConflict,
     onPatchMilestone,
     onPatchTask,
@@ -832,17 +835,18 @@ export const GroupDraftPanel = forwardRef<
                 value={ms.title}
                 onChange={(e) => onPatchMilestone(ms.key, { title: e.target.value })}
                 disabled={editingLocked || !!savedMilestones?.[ms.key]}
-                aria-label={`Tên cột mốc ${mi + 1}`}
+                aria-label={`Milestone title ${mi + 1}`}
               />
               <input
                 type="date"
                 className="aic-dms__deadline aic-node__input"
+                max={groupDeadline ? groupDeadline.slice(0, 10) : undefined}
                 value={ms.deadline}
                 onChange={(e) =>
                   onPatchMilestone(ms.key, { deadline: e.target.value })
                 }
                 disabled={editingLocked || !!savedMilestones?.[ms.key]}
-                aria-label={`Hạn cột mốc ${mi + 1}`}
+                aria-label={`Milestone deadline ${mi + 1}`}
               />
             </header>
 
@@ -870,7 +874,7 @@ export const GroupDraftPanel = forwardRef<
                               included: event.target.checked,
                             })
                           }
-                          aria-label={`Chọn việc ${t.title}`}
+                          aria-label={`Select task ${t.title}`}
                         />
                         <span className="material-symbols-outlined">
                           {t.included !== false
@@ -885,7 +889,7 @@ export const GroupDraftPanel = forwardRef<
                           onPatchTask(ms.key, t.key, { title: e.target.value })
                         }
                         disabled={taskLocked}
-                        aria-label={`Tên việc ${t.title}`}
+                        aria-label={`Task title ${t.title}`}
                       />
                       {t.domainName && (
                         <span className="aic-chip aic-chip--task">{t.domainName}</span>
@@ -894,7 +898,7 @@ export const GroupDraftPanel = forwardRef<
 
                     <div className="aic-dtask__fields">
                       <label className="aic-field">
-                        <span className="aic-field__label">Phút</span>
+                        <span className="aic-field__label">Minutes</span>
                         <input
                           type="number"
                           min={MIN_ESTIMATED_MINUTES}
@@ -963,7 +967,7 @@ export const GroupDraftPanel = forwardRef<
                             <span className="material-symbols-outlined">
                               auto_awesome
                             </span>
-                            Dùng gợi ý của AI
+                            Using the AI's plan
                           </button>
                         )}
                     </div>
@@ -1016,7 +1020,7 @@ export const GroupDraftPanel = forwardRef<
                 onClick={onConfirmConflicts}
                 disabled={applying || readOnly}
               >
-                Vẫn giao việc này
+                Assign anyway
               </button>
             </div>
           </div>
@@ -1027,8 +1031,8 @@ export const GroupDraftPanel = forwardRef<
       {!draft.applied && (
         <div className="aic-draft__actions">
           <span className="aic-draft__meta">
-            {selected.length} cột mốc · {taskCount} việc · {subtaskCount} việc con
-            {unassigned > 0 && ` · ${unassigned} việc chưa giao`}
+            {selected.length} milestones · {taskCount} tasks · {subtaskCount} subtasks
+            {unassigned > 0 && ` · ${unassigned} unassigned tasks`}
           </span>
           <button
             type="button"
@@ -1040,10 +1044,10 @@ export const GroupDraftPanel = forwardRef<
               {applying ? "hourglass_top" : "check"}
             </span>
             {applying
-              ? "Đang lưu…"
+              ? "Saving…"
               : resuming
-                ? "Lưu phần còn lại"
-                : `Lưu ${taskCount} việc vào nhóm`}
+                ? "Save the remaining changes"
+                : `Save ${taskCount} tasks to the group`}
           </button>
           {!resuming && (
             <button
@@ -1053,7 +1057,7 @@ export const GroupDraftPanel = forwardRef<
               disabled={editingLocked}
             >
               <span className="material-symbols-outlined">undo</span>
-              Khôi phục bản AI
+              Restore the AI plan
             </button>
           )}
         </div>
@@ -1062,7 +1066,7 @@ export const GroupDraftPanel = forwardRef<
       {draft.applied && (
         <div className="aic-draft__actions">
           <Link to={groupPath} className="aic-btn aic-btn--secondary">
-            Xem công việc của nhóm
+            View all group tasks
           </Link>
         </div>
       )}

@@ -230,14 +230,14 @@ export function fmtMinutes(minutes?: number | null): string {
   return `${h}h ${m}m`;
 }
 
-/** "vừa xong" / "5 phút trước" / "2 giờ trước" / "3 ngày trước". */
+/** "just now" / "5 min ago" / "2 h ago" / "3 d ago". */
 export function fmtRelativeTime(iso?: string | null): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const diffMs = Date.now() - d.getTime();
   const mins = Math.round(diffMs / 60_000);
-  if (mins < 1) return "vừa xong";
+  if (mins < 1) return "just now";
   if (mins < 60) return `${mins} min ago`;
   const hours = Math.round(mins / 60);
   if (hours < 24) return `${hours} h ago`;
@@ -342,9 +342,9 @@ export function stopReasonLabel(reason?: string | null): string {
 /** Nhãn nguồn khoảng bận. */
 export function busySourceLabel(source: string): string {
   const s = (source ?? "").trim();
-  if (s === "PersonalSchedule") return "Lịch cá nhân";
+  if (s === "PersonalSchedule") return "Personal schedule";
   if (s === "GoogleCalendar") return "Google Calendar";
-  if (s === "GroupTask") return "Việc nhóm khác";
+  if (s === "GroupTask") return "Another group task";
   return s || "—";
 }
 
@@ -355,18 +355,18 @@ export function activityActionLabel(action: string): string {
   Updated: "Updated",
   Deleted: "Deleted",
   StatusChanged: "Status changed",
-    Assigned: "Giao việc",
+    Assigned: "Task assigned",
   RoleChanged: "Role changed",
-    MemberJoined: "Tham gia",
-    Removed: "Bị gỡ",
-    Left: "Rời nhóm",
-    Invited: "Mời",
+    MemberJoined: "Joined",
+    Removed: "Removed",
+    Left: "Left the group",
+    Invited: "Invited",
   InvitationRevoked: "Invitation revoked",
   InvitationDeclined: "Invitation declined",
-    Archived: "Lưu trữ",
-    Restored: "Khôi phục",
+    Archived: "Archived",
+    Restored: "Restored",
   Started: "Started",
-    Stopped: "Dừng",
+    Stopped: "Stopped",
   ChangeRequested: "Time change requested",
   ChangeApproved: "Time change approved",
   ChangeRejected: "Time change rejected",
@@ -384,7 +384,7 @@ export function activityActionLabel(action: string): string {
  */
 export function invitationStatusLabel(status: string): string {
   const s = (status ?? "").trim();
-  if (s === "Pending") return "Đang chờ";
+  if (s === "Pending") return "Pending";
   if (s === "Accepted") return "Accepted";
   if (s === "Declined") return "Declined";
   if (s === "Expired") return "Expired";

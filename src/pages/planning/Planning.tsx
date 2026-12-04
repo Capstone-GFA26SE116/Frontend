@@ -3,6 +3,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import { useCenterToast } from "../../components/useCenterToast";
 import {
+  ARCHIVED_PROJECT_NOTICE,
+  isArchivedStatus,
+} from "../../lib/archived-state";
+import {
   createMilestone,
   createScheduleSlot,
   createSubtask,
@@ -31,6 +35,7 @@ import {
   firstError,
   nowDateTimeInputValue,
   todayDateInputValue,
+  validateNotAfter,
   validateNotPast,
   validateOrder,
 } from "../../lib/date-validation";
@@ -511,6 +516,9 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
     });
   }
 
+  /** Project đã archive → chỉ đọc (ẩn mọi nút ghi). */
+  const readOnly = isArchivedStatus(project?.status);
+
   /* KPI stats */
   const stats = useMemo(() => {
     const now = new Date();
@@ -811,12 +819,27 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
               type="button"
               className="plan-btn plan-btn--primary"
               onClick={() => setShowCreateTask(true)}
+              disabled={readOnly}
+              title={readOnly ? ARCHIVED_PROJECT_NOTICE : undefined}
             >
               <span className="material-symbols-outlined plan-btn-icon">add</span>
               <span>New task</span>
             </button>
           </div>
         </div>
+
+        {/* ⚠️ Project đã archive → chỉ đọc */}
+        {!projectLoading && !projectError && readOnly && (
+          <div className="plan-archived-banner" role="status">
+            <span className="material-symbols-outlined plan-archived-icon">
+              inventory_2
+            </span>
+            <div className="plan-archived-text">
+              <strong>Archived</strong>
+              <span>{ARCHIVED_PROJECT_NOTICE}</span>
+            </div>
+          </div>
+        )}
 
         {/* Loading project */}
         {projectLoading && (
@@ -870,6 +893,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                 error={milestonesError}
                 onCreate={() => setShowCreateMilestone(true)}
                 onDelete={(m) => setDeleteTarget({ kind: "milestone", id: m.id, title: m.name })}
+                readOnly={readOnly}
               />
 
               <div className="plan-section-head">
@@ -946,6 +970,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
                         setError(null);
                         setEditingSubtask(s);
                       }}
+                      readOnly={readOnly}
                     />
                   ))}
                 </div>
@@ -1003,6 +1028,7 @@ function ProjectPlanning({ projectId }: { projectId?: string }) {
           submitting={submittingMilestone}
           error={error}
           existingCount={milestones.length}
+          projectDeadline={project?.deadline ?? null}
         />
       )}
 
@@ -1168,6 +1194,8 @@ interface TaskItemProps {
   onSchedule: (taskId: string, taskTitle: string) => void;
   onEditTask: (task: TaskDto) => void;
   onEditSubtask: (subtask: SubtaskDto) => void;
+  /** Project đã archive → ẩn mọi nút ghi. */
+  readOnly?: boolean;
 }
 
 function TaskItem({
@@ -1185,6 +1213,7 @@ function TaskItem({
   onSchedule,
   onEditTask,
   onEditSubtask,
+  readOnly = false,
 }: TaskItemProps) {
   const tone = taskStatusTone(task.status);
   const taskStatusLower = (task.status ?? "").toLowerCase();
@@ -1279,30 +1308,36 @@ function TaskItem({
 
         {/* Actions */}
         <div className="plan-task-actions">
-          <button
-            type="button"
-            className="plan-task-action plan-task-action--edit"
-            title="Edit task"
-            onClick={() => onEditTask(task)}
-          >
-            <span className="material-symbols-outlined">edit</span>
-          </button>
-          <button
-            type="button"
-            className="plan-task-action plan-task-action--schedule"
-            title="Schedule task"
-            onClick={() => onSchedule(task.id, task.title)}
-          >
-            <span className="material-symbols-outlined">event</span>
-          </button>
-          <button
-            type="button"
-            className="plan-task-action"
-            title="Delete task"
-            onClick={() => onDelete("task", task.id, task.title)}
-          >
-            <span className="material-symbols-outlined">delete</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="plan-task-action plan-task-action--edit"
+              title="Edit task"
+              onClick={() => onEditTask(task)}
+            >
+              <span className="material-symbols-outlined">edit</span>
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              className="plan-task-action plan-task-action--schedule"
+              title="Schedule task"
+              onClick={() => onSchedule(task.id, task.title)}
+            >
+              <span className="material-symbols-outlined">event</span>
+            </button>
+          )}
+          {!readOnly && (
+            <button
+              type="button"
+              className="plan-task-action"
+              title="Delete task"
+              onClick={() => onDelete("task", task.id, task.title)}
+            >
+              <span className="material-symbols-outlined">delete</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -1323,6 +1358,7 @@ function TaskItem({
                   subtask={s}
                   onDelete={() => onDelete("subtask", s.id, s.title)}
                   onEdit={() => onEditSubtask(s)}
+                  readOnly={readOnly}
                 />
               ))}
             </ul>
@@ -1340,14 +1376,16 @@ function TaskItem({
               loading={subtaskFormLoading}
             />
           ) : (
-            <button
-              type="button"
-              className="plan-add-subtask"
-              onClick={onAddSubtask}
-            >
-              <span className="material-symbols-outlined">add</span>
-              <span>Add subtask</span>
-            </button>
+            !readOnly && (
+              <button
+                type="button"
+                className="plan-add-subtask"
+                onClick={onAddSubtask}
+              >
+                <span className="material-symbols-outlined">add</span>
+                <span>Add subtask</span>
+              </button>
+            )
           )}
         </div>
       )}
@@ -1362,10 +1400,13 @@ function SubtaskRow({
   subtask,
   onDelete,
   onEdit,
+  readOnly = false,
 }: {
   subtask: SubtaskDto;
   onDelete: () => void;
   onEdit: () => void;
+  /** Project đã archive → ẩn nút sửa / xoá. */
+  readOnly?: boolean;
 }) {
   const tone = subtaskStatusTone(subtask.status);
   const isDone = (() => {
@@ -1401,22 +1442,26 @@ function SubtaskRow({
         <span className={`plan-subtask-status plan-subtask-status--${tone}`}>
           {subtask.status}
         </span>
-        <button
-          type="button"
-          className="plan-task-action plan-task-action--sm plan-task-action--edit"
-          title="Edit subtask"
-          onClick={onEdit}
-        >
-          <span className="material-symbols-outlined">edit</span>
-        </button>
-        <button
-          type="button"
-          className="plan-task-action plan-task-action--sm"
-          title="Delete subtask"
-          onClick={onDelete}
-        >
-          <span className="material-symbols-outlined">delete</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            className="plan-task-action plan-task-action--sm plan-task-action--edit"
+            title="Edit subtask"
+            onClick={onEdit}
+          >
+            <span className="material-symbols-outlined">edit</span>
+          </button>
+        )}
+        {!readOnly && (
+          <button
+            type="button"
+            className="plan-task-action plan-task-action--sm"
+            title="Delete subtask"
+            onClick={onDelete}
+          >
+            <span className="material-symbols-outlined">delete</span>
+          </button>
+        )}
       </div>
     </li>
   );
@@ -1576,12 +1621,15 @@ function MilestoneStrip({
   error,
   onCreate,
   onDelete,
+  readOnly = false,
 }: {
   milestones: MilestoneDto[];
   loading: boolean;
   error: string | null;
   onCreate: () => void;
   onDelete: (m: MilestoneDto) => void;
+  /** Project đã archive → ẩn nút tạo / xoá. */
+  readOnly?: boolean;
 }) {
   if (loading) {
     return (
@@ -1609,7 +1657,13 @@ function MilestoneStrip({
           <strong>No milestones yet</strong>
           <p>Milestones are the phases of this project. Tasks must belong to a milestone.</p>
         </div>
-        <button type="button" className="plan-btn plan-btn--primary plan-btn--sm" onClick={onCreate}>
+        <button
+          type="button"
+          className="plan-btn plan-btn--primary plan-btn--sm"
+          onClick={onCreate}
+          disabled={readOnly}
+          title={readOnly ? ARCHIVED_PROJECT_NOTICE : undefined}
+        >
           <span className="material-symbols-outlined plan-btn-icon">add</span>
           Create first milestone
         </button>
@@ -1632,23 +1686,31 @@ function MilestoneStrip({
               <span className="plan-milestone-chip-name">{m.name}</span>
               {due && <span className="plan-milestone-chip-due">· {due.slice(0, 10)}</span>}
               {m.status && <span className="plan-milestone-chip-status">{m.status}</span>}
-              <button
-                type="button"
-                className="plan-milestone-chip-del"
-                onClick={() => onDelete(m)}
-                aria-label={`Delete milestone ${m.name}`}
-                title="Delete milestone"
-              >
-                <span className="material-symbols-outlined">close</span>
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="plan-milestone-chip-del"
+                  onClick={() => onDelete(m)}
+                  aria-label={`Delete milestone ${m.name}`}
+                  title="Delete milestone"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              )}
             </div>
           );
         })}
       </div>
-      <button type="button" className="plan-btn plan-btn--ghost plan-btn--sm" onClick={onCreate}>
-        <span className="material-symbols-outlined plan-btn-icon">add</span>
-        Add
-      </button>
+      {!readOnly && (
+        <button
+          type="button"
+          className="plan-btn plan-btn--ghost plan-btn--sm"
+          onClick={onCreate}
+        >
+          <span className="material-symbols-outlined plan-btn-icon">add</span>
+          Add
+        </button>
+      )}
     </div>
   );
 }
@@ -1662,12 +1724,15 @@ function CreateMilestoneModal({
   submitting,
   error,
   existingCount,
+  projectDeadline,
 }: {
   onClose: () => void;
   onSubmit: (data: CreateMilestoneRequest) => void;
   submitting: boolean;
   error: string | null;
   existingCount: number;
+  /** Deadline của project — milestone không được vượt quá mốc này. */
+  projectDeadline?: string | null;
 }) {
   // Gợi ý orderIndex = max(existing.orderIndex, 0) + 1, default ≥ 1 theo Swagger
   const [name, setName] = useState("");
@@ -1677,6 +1742,13 @@ function CreateMilestoneModal({
   /** Lỗi validate nội bộ (chưa gửi BE) — hiện ngay dưới field. */
   const [localError, setLocalError] = useState<string | null>(null);
 
+  /** `YYYY-MM-DD` của deadline project (để set `max` cho input date). */
+  const maxDueDate = projectDeadline
+    ? /^\d{4}-\d{2}-\d{2}$/.test(projectDeadline.slice(0, 10))
+      ? projectDeadline.slice(0, 10)
+      : ""
+    : "";
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = name.trim();
@@ -1684,8 +1756,11 @@ function CreateMilestoneModal({
     const order = parseInt(orderIndex, 10);
     if (!Number.isFinite(order) || order < 1) return;
 
-    // Due date phải ở tương lai (không nhận ngày quá khứ).
-    const dateError = validateNotPast("Due date", dueDate);
+    // Due date phải ở tương lai và không được vượt quá deadline của project.
+    const dateError = firstError(
+      validateNotPast("Due date", dueDate),
+      validateNotAfter("Due date", dueDate, "project deadline", maxDueDate || null),
+    );
     if (dateError) {
       setLocalError(dateError);
       return;
@@ -1750,6 +1825,7 @@ function CreateMilestoneModal({
                 type="date"
                 className="plan-input"
                 min={todayDateInputValue()}
+                max={maxDueDate || undefined}
                 value={dueDate}
                 onChange={(e) => {
                   setDueDate(e.target.value);

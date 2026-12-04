@@ -28,7 +28,7 @@ import {
   type ScheduleErrorCode,
   type TaskDto,
 } from "../../lib/api-client";
-import { todayDateInputValue } from "../../lib/date-validation";
+import { todayDateInputValue, validateNotAfter } from "../../lib/date-validation";
 import {
   MIN_ESTIMATED_MINUTES,
   validateEstimatedMinutes,
@@ -551,6 +551,10 @@ export function ProjectAiChatPage() {
     if (!conversation || !draft) return;
     if (applyingRef.current) return;
     if (applied) return;
+    if (deadlineError) {
+      setError(deadlineError);
+      return;
+    }
     applyingRef.current = true;
     setApplying(true);
     setError(null);
@@ -605,6 +609,10 @@ export function ProjectAiChatPage() {
     if (!conversation || !draft) return;
     if (applyingRef.current) return;
     if (applied) return;
+    if (deadlineError) {
+      setError(deadlineError);
+      return;
+    }
     applyingRef.current = true;
     setApplying(true);
     setError(null);
@@ -841,6 +849,26 @@ export function ProjectAiChatPage() {
   const projectClosed = project
     ? project.status === "Completed" || project.status === "Archived"
     : false;
+
+  /**
+   * Lỗi validate hạn chót của các cột mốc trong bản nháp.
+   *
+   * Hạn chót cột mốc không được vượt quá deadline của project.
+   */
+  const deadlineError = (() => {
+    const projectDeadline = project?.deadline?.slice(0, 10) ?? null;
+    if (!projectDeadline) return null;
+    for (const m of editable) {
+      const err = validateNotAfter(
+        "Due date",
+        m.deadline,
+        "project deadline",
+        projectDeadline,
+      );
+      if (err) return `Milestone "${m.title}": ${err}`;
+    }
+    return null;
+  })();
 
   return (
     <section className="pac">
@@ -1223,6 +1251,7 @@ export function ProjectAiChatPage() {
                             type="date"
                             className="pac-ms-date"
                             min={todayDateInputValue()}
+                            max={project?.deadline?.slice(0, 10) || undefined}
                             value={m.deadline ?? ""}
                             onChange={(e) =>
                               patchMilestone(mIdx, { deadline: e.target.value })
@@ -1408,13 +1437,16 @@ export function ProjectAiChatPage() {
                   )}
 
                   {/* Actions — nút chính "Áp dụng & xếp lịch", nút phụ "Chỉ áp dụng" */}
+                  {deadlineError && (
+                    <p className="pac-error">{deadlineError}</p>
+                  )}
                   <div className="pac-actions">
                     <button
                       type="button"
                       className="pac-btn pac-btn--primary"
                       onClick={() => void handleApplyAndSchedule()}
                       disabled={
-                        applying || applied || totalTasks === 0 || !!minutesError
+                        applying || applied || totalTasks === 0 || !!minutesError || !!deadlineError
                       }
                     >
                       <span className="material-symbols-outlined">
@@ -1431,7 +1463,7 @@ export function ProjectAiChatPage() {
                       className="pac-btn pac-btn--ghost"
                       onClick={() => void handleApplyOnly()}
                       disabled={
-                        applying || applied || totalTasks === 0 || !!minutesError
+                        applying || applied || totalTasks === 0 || !!minutesError || !!deadlineError
                       }
                     >
                       <span className="material-symbols-outlined">checklist</span>

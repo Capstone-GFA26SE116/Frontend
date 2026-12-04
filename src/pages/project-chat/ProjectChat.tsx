@@ -27,7 +27,7 @@ interface ScheduleScope {
 }
 
 function formatTime(value: string) {
-  return new Intl.DateTimeFormat("vi-VN", {
+  return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit",
   }).format(new Date(value));
 }
@@ -73,7 +73,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       if (result.ok) {
         setDocuments(result.data.filter((doc) => /\.(pdf|docx|txt|md|xlsx|csv)$/i.test(doc.name ?? "")));
       } else {
-        setDocumentError("Không tải được tài liệu của dự án.");
+        setDocumentError("Could not load the project documents.");
       }
     });
     return () => { active = false; };
@@ -97,7 +97,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       }] : []);
       const ids = [...new Set(slots.map((slot) => slot.task_id))];
       if (!ids.length || !ids.every((id) => titles.has(id))) return;
-      setScope({ ids, title: ids.length === 1 ? (titles.get(ids[0]) ?? "việc đã chọn") : `${ids.length} việc trong dự án` });
+      setScope({ ids, title: ids.length === 1 ? (titles.get(ids[0]) ?? "the selected task") : `${ids.length} tasks in the project` });
       setProposal({
         proposal_id: pending.id,
         is_feasible: pending.isFeasible,
@@ -110,7 +110,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
     });
   }, [chat.tasks]);
 
-  function openTask(task: TaskDto, question = `Giúp tui chia nhỏ việc ${task.title}.`) {
+  function openTask(task: TaskDto, question = `Help me break down the task ${task.title}.`) {
     setPane(null);
     setSuggestAfterSplit(false);
     setTaskChat({ task, question });
@@ -118,7 +118,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
 
   function sendMessage() {
     const text = chat.draftText.trim().normalize("NFC").toLowerCase();
-    if (!chat.files.length && !chat.documentIds.length && /chia nhỏ|phân rã/.test(text)) {
+    if (!chat.files.length && !chat.documentIds.length && /chia nhỏ|phân rã|break\s*down|split/i.test(text)) {
       const matches = splittable.filter((task) => text.includes(task.title.normalize("NFC").toLowerCase()));
       if (matches.length === 1) {
         openTask(matches[0], chat.draftText.trim());
@@ -152,7 +152,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       if (nextScope.ids.length === 1) {
         const existing = await listScheduleSlotsByTask(nextScope.ids[0]);
         if (!existing.ok) {
-          setScheduleError("Chưa kiểm tra được giờ hiện tại của việc. Bạn thử lại nhé.");
+          setScheduleError("Could not check the current time of the task. Please try again.");
           return;
         }
         const reserved = existing.data.filter((slot) => !slot.subTaskId &&
@@ -163,7 +163,7 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         }
       }
 
-      const result = await proposeSchedule({ task_ids: nextScope.ids, language: "vi" });
+      const result = await proposeSchedule({ task_ids: nextScope.ids, language: "en" });
       if (result.ok) setProposal(result.data);
       else setScheduleError(result.error);
     } finally {
@@ -193,23 +193,23 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
   }
 
   const schedulePanel = scope && (
-    <section className="pc-panel" aria-label="Đề xuất lịch">
+    <section className="pc-panel" aria-label="Schedule proposal">
       <div className="pc-panel-title">
-        <strong>{confirmed ? "Đã thêm vào lịch" : "Tìm giờ cho " + scope.title}</strong>
-        {proposal && !confirmed && proposal.slots.length > 0 && <span>Chờ duyệt</span>}
+        <strong>{confirmed ? "Added to the calendar" : "Find time for " + scope.title}</strong>
+        {proposal && !confirmed && proposal.slots.length > 0 && <span>Awaiting approval</span>}
       </div>
       {!!existingSlots.length && <>
-        <p>{usingExisting ? "Bạn có thể làm việc này trong khung giờ đang có." : "Việc này đã có khung giờ riêng."}</p>
+        <p>{usingExisting ? "You can work on this in the slot you already have." : "This task already has its own slot."}</p>
         <ul>{existingSlots.map((slot) => <li key={slot.id}>{formatTime(slot.startTime)} – {formatTime(slot.endTime)}</li>)}</ul>
         <div className="pc-actions">
-          {!usingExisting && <button type="button" className="aic-btn aic-btn--secondary" onClick={() => setUsingExisting(true)}>Dùng giờ hiện tại</button>}
-          <button type="button" className="aic-btn aic-btn--ghost" onClick={() => navigate("/schedule")}>Đổi giờ trên lịch</button>
+          {!usingExisting && <button type="button" className="aic-btn aic-btn--secondary" onClick={() => setUsingExisting(true)}>Use the current slot</button>}
+          <button type="button" className="aic-btn aic-btn--ghost" onClick={() => navigate("/schedule")}>Change the time on the calendar</button>
         </div>
       </>}
       {proposal && (deferred ? (
-        <button type="button" className="aic-btn aic-btn--secondary" onClick={() => setDeferred(false)}>Xem lại giờ gợi ý</button>
+        <button type="button" className="aic-btn aic-btn--secondary" onClick={() => setDeferred(false)}>Review the suggested times</button>
       ) : <>
-        {!proposal.slots.length && <p>Chưa có khung giờ phù hợp để thêm cho phạm vi này.</p>}
+        {!proposal.slots.length && <p>No suitable slot found for this scope yet.</p>}
         {!!proposal.slots.length && <ul className="pc-slot-list">{proposal.slots.map((slot) => (
           <li key={slot.slot_id}>
             <strong>{nameOf(slot.task_id, slot.subtask_id)}</strong>
@@ -218,26 +218,26 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
           </li>
         ))}</ul>}
         {proposal.warnings.map((warning, index) => (
-          <p key={index}>{warning.message ?? `${nameOf(warning.task_id, null)} chưa đủ giờ phù hợp.`}</p>
+          <p key={index}>{warning.message ?? `${nameOf(warning.task_id, null)} does not have a suitable slot yet.`}</p>
         ))}
         {!proposal.is_feasible && !proposal.warnings.length && <p>
-          Còn công việc chưa tìm được giờ{proposal.missing_minutes > 0 ? ` · còn thiếu ${proposal.missing_minutes} phút` : ""}.
+          Some work could not be scheduled{proposal.missing_minutes > 0 ? ` · ${proposal.missing_minutes} minutes still missing` : ""}.
         </p>}
         {confirmed ? (
-          <button type="button" className="aic-btn aic-btn--secondary" onClick={() => navigate("/schedule")}>Xem lịch</button>
+          <button type="button" className="aic-btn aic-btn--secondary" onClick={() => navigate("/schedule")}>See the calendar</button>
         ) : !!proposal.slots.length && (
           <div className="pc-actions">
             <button type="button" className="aic-btn aic-btn--primary" disabled={busy} onClick={() => void approve()}>
-              Thêm {proposal.slots.length} khung giờ vào lịch
+              Add {proposal.slots.length} slots to the calendar
             </button>
-            <button type="button" className="aic-btn aic-btn--secondary" disabled={busy} onClick={() => setDeferred(true)}>Để sau</button>
+            <button type="button" className="aic-btn aic-btn--secondary" disabled={busy} onClick={() => setDeferred(true)}>Later</button>
           </div>
         )}
       </>)}
-      {busy && <p role="status">Đang xử lý lịch…</p>}
+      {busy && <p role="status">Processing the schedule…</p>}
       {scheduleError && <p role="alert">{scheduleError}</p>}
       {!busy && (scheduleError || existingSlots.length > 0) &&
-        <button type="button" className="aic-btn aic-btn--ghost" onClick={() => void suggest(scope)}>Kiểm tra và tìm giờ lại</button>}
+        <button type="button" className="aic-btn aic-btn--ghost" onClick={() => void suggest(scope)}>Check and find time again</button>}
     </section>
   );
 
@@ -249,8 +249,8 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       }} />}
     {taskChat && suggestAfterSplit && <div className="pc-actions">
       <button type="button" className="aic-btn aic-btn--secondary" disabled={busy}
-        onClick={() => void suggest({ ids: [taskChat.task.id], title: `việc con của “${taskChat.task.title}”` })}>
-        Tìm giờ cho việc con vừa lưu
+        onClick={() => void suggest({ ids: [taskChat.task.id], title: `the subtasks of “${taskChat.task.title}”` })}>
+        Find time for the subtasks just saved
       </button>
     </div>}
     {schedulePanel}
@@ -283,10 +283,10 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         refreshKey={chat.refreshKey}
         projectIdFilter={projectId}
         hideFooter
-        emptyMessage="Dự án này chưa có lịch sử chat."
+        emptyMessage="This project has no chat history yet."
       />
       <ChatFrame
-        projectName={chat.project?.name ?? "Chat AI dự án"}
+        projectName={chat.project?.name ?? "Project AI Chat"}
         screenState={chat.screenState}
         hasDraft={chat.hasDraft}
         messages={chat.messages}
@@ -312,17 +312,17 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
           latestDraftId: chat.latestDraft?.message_id,
           savedDraft: savedDraft ? {
             messageId: savedDraft.messageId,
-            receipt: <section className="pc-panel" aria-label="Kết quả lưu bản nháp">
-              <strong>{savedTasks.length ? `Đã lưu ${savedTasks.length} việc vào dự án` : "Không có việc mới để lưu"}</strong>
+            receipt: <section className="pc-panel" aria-label="Draft save result">
+              <strong>{savedTasks.length ? `Saved ${savedTasks.length} tasks in the project` : "No new tasks to save"}</strong>
               {!!savedTasks.length && <ul className="pc-slot-list">
                 {savedTasks.map((task) => <li key={task.id}>{task.title}</li>)}
               </ul>}
-              {!!savedDraft.result.skipped.length && <p>Đã bỏ qua {savedDraft.result.skipped.length} việc trùng.</p>}
-              {!chat.treeLoading && <p>Dự án hiện có {chat.tasks.length} việc.</p>}
+              {!!savedDraft.result.skipped.length && <p>Skipped {savedDraft.result.skipped.length} duplicate tasks.</p>}
+              {!chat.treeLoading && <p>The project now has {chat.tasks.length} tasks.</p>}
               {!!savedTasks.length && <div className="pc-actions">
                 <button type="button" className="aic-btn aic-btn--secondary" disabled={busy}
-                  onClick={() => void suggest({ ids: savedTasks.map((task) => task.id), title: `${savedTasks.length} việc vừa lưu` })}>
-                  Tìm giờ cho {savedTasks.length} việc vừa lưu
+                  onClick={() => void suggest({ ids: savedTasks.map((task) => task.id), title: `${savedTasks.length} tasks just saved` })}>
+                  Find time for {savedTasks.length} tasks just saved
                 </button>
               </div>}
             </section>,
@@ -331,12 +331,12 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
           panel: tools,
           navigation: <div className="pc-mobile-nav pc-actions">
             <button type="button" className="aic-btn aic-btn--ghost" aria-expanded={pane === "history"}
-              onClick={() => setPane(pane === "history" ? null : "history")}>Lịch sử</button>
+              onClick={() => setPane(pane === "history" ? null : "history")}>History</button>
             <button type="button" className="aic-btn aic-btn--ghost" aria-expanded={pane === "work"}
-              onClick={() => setPane(pane === "work" ? null : "work")}>Dự án</button>
+              onClick={() => setPane(pane === "work" ? null : "work")}>Project</button>
           </div>,
           documentPicker: (documents.length > 0 || documentError) && <details className="pc-documents">
-            <summary>Tài liệu dự án{chat.documentIds.length ? ` · ${chat.documentIds.length} đã chọn` : ""}</summary>
+            <summary>Project documents{chat.documentIds.length ? ` · ${chat.documentIds.length} selected` : ""}</summary>
             {documentError && <p role="status">{documentError}</p>}
             {documents.map((document) => {
               const chosen = chat.documentIds.includes(document.id);
@@ -360,17 +360,17 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
         loading={chat.treeLoading}
         error={chat.treeError}
         planningSummary={notes && <details className="pc-planning-summary">
-          <summary>Tóm tắt để lập kế hoạch</summary>
+          <summary>Summary for planning</summary>
           <NotesCard notes={notes} />
         </details>}
         taskActions={(task, subtasks) => canSchedule(task) && <details className="pc-task-actions">
-          <summary aria-label={`Thao tác với ${task.title}`}>Thao tác</summary>
+          <summary aria-label={`Actions for ${task.title}`}>Actions</summary>
           <div className="pc-actions">
             {subtasks.length === 0 &&
-              <button type="button" className="aic-btn aic-btn--ghost" onClick={() => openTask(task)}>Chia nhỏ với AI</button>}
+              <button type="button" className="aic-btn aic-btn--ghost" onClick={() => openTask(task)}>Break it down with AI</button>}
             <button type="button" className="aic-btn aic-btn--ghost" disabled={busy}
               onClick={() => void suggest({ ids: [task.id], title: task.title })}>
-              {subtasks.length ? "Xếp lịch việc con" : "Xếp lịch việc này"}
+              {subtasks.length ? "Schedule the subtasks" : "Schedule this task"}
             </button>
           </div>
         </details>}

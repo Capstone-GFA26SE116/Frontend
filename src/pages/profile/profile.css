@@ -945,6 +945,114 @@
   color: var(--mute);
 }
 
+/* ============================================================
+ * Hạn mức project / nhóm (GET /api/me/usage)
+ * ============================================================ */
+.prof-usage {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--canvas-soft);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.prof-usage__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.prof-usage__count {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.prof-usage__bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.prof-usage__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 200ms ease;
+}
+
+/* Thanh tiến độ chia màu: personal projects vs owned groups. */
+.prof-usage__bar--split {
+  display: flex;
+}
+
+.prof-usage__bar--split .prof-usage__fill {
+  border-radius: 0;
+}
+
+.prof-usage__bar--split .prof-usage__fill:first-child {
+  border-radius: 999px 0 0 999px;
+}
+
+.prof-usage__bar--split .prof-usage__fill:last-child {
+  border-radius: 0 999px 999px 0;
+}
+
+.prof-usage__fill--personal {
+  background: var(--primary);
+}
+
+.prof-usage__fill--groups {
+  background: color-mix(in srgb, var(--primary) 45%, var(--mute));
+}
+
+.prof-usage__breakdown {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.prof-usage__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--body);
+}
+
+.prof-usage__row dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--body);
+}
+
+.prof-usage__row dt .material-symbols-outlined {
+  color: var(--mute);
+}
+
+.prof-usage__row dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.prof-usage__warn {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--primary);
+}
+
 .prof-invoice {
   display: flex;
   align-items: baseline;

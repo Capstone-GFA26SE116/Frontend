@@ -26,20 +26,20 @@ import { useAdminLoad } from "./useAdminLoad";
 import "./admin.css";
 
 /**
- * Trang quản trị nhóm — /admin/groups
+ * Group administration page — /admin/groups
  *
- * API (spec BE `FE_CHANGES.md` mục 9):
+ * APIs (backend spec `FE_CHANGES.md` section 9):
  *  - GET    /api/admin/groups?search=&status=&ownerId=&page=&pageSize=
  *  - GET    /api/admin/groups/stats
  *  - GET    /api/admin/groups/{id}
  *  - GET    /api/admin/groups/{id}/activity?skip=&take=
- *  - POST   /api/admin/groups/{id}/archive   ← BẮT BUỘC header `X-Admin-Reason`
- *  - POST   /api/admin/groups/{id}/restore   ← BẮT BUỘC header `X-Admin-Reason`
+ *  - POST   /api/admin/groups/{id}/archive   ← `X-Admin-Reason` header REQUIRED
+ *  - POST   /api/admin/groups/{id}/restore   ← `X-Admin-Reason` header REQUIRED
  *
- * Lưu ý: Admin KHÔNG cần là thành viên nhóm, nhưng KHÔNG thấy nội dung
- * bình luận hay lịch cá nhân của nhóm.
+ * Note: an Admin does NOT need to be a group member, but cannot see the
+ * comments or personal schedule.
  *
- * Chưa có API: đổi Leader bằng quyền Admin, xoá hẳn nhóm.
+ * No API yet: changing the Leader as Admin, deleting a group outright.
  */
 
 const PAGE_SIZE = 20;
@@ -48,7 +48,7 @@ function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("vi-VN", {
+  return d.toLocaleString("en-GB", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -57,14 +57,14 @@ function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
-/** Tone của pill trạng thái nhóm. */
+/** Tone of the group status pill. */
 function statusTone(status: string): "success" | "neutral" | "warn" {
   if (status === "Active") return "success";
   if (status === "Archived") return "neutral";
   return "warn";
 }
 
-/** Tone của pill vai trò thành viên. */
+/** Tone of the member role pill. */
 function memberRoleTone(role: string): "accent" | "neutral" | "success" {
   const r = (role ?? "").toLowerCase();
   if (r === "leader" || r === "owner") return "accent";
@@ -80,7 +80,7 @@ export function AdminGroups() {
   const [toast, setToast] = useState<AdminToastState>(EMPTY_TOAST);
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
-  /* ---------- Chi tiết nhóm ---------- */
+  /* ---------- Details groups ---------- */
   const [detailId, setDetailId] = useState<string | null>(null);
   const [activity, setActivity] = useState<AdminGroupActivityDto[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -93,7 +93,7 @@ export function AdminGroups() {
   const [actionReason, setActionReason] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
 
-  /* ---------- Danh sách ---------- */
+  /* ---------- List ---------- */
   const { data, loading, error, reload } = useAdminLoad(
     async () => {
       const res = await listAdminGroups({
@@ -104,20 +104,20 @@ export function AdminGroups() {
       });
       return {
         ok: res.ok,
-        error: res.error ?? "Không tải được danh sách nhóm.",
+        error: res.error ?? "Could not load the group list.",
         data: res.ok ? res.data : null,
       };
     },
     [search, status, page],
   );
 
-  /* ---------- Số liệu tổng quan ---------- */
+  /* ---------- Overview metrics ---------- */
   const { data: stats } = useAdminLoad(
     async () => {
       const res = await getAdminGroupStats();
       return {
         ok: res.ok,
-        error: res.error ?? "Không tải được số liệu nhóm.",
+        error: res.error ?? "Could not load group metrics.",
         data: res.ok ? res.data : null,
       };
     },
@@ -127,7 +127,7 @@ export function AdminGroups() {
   const items = data?.items ?? [];
   const totalCount = data?.totalCount ?? 0;
 
-  /* ---------- Mở chi tiết ---------- */
+  /* ---------- Open details ---------- */
   const [detail, setDetail] = useState<AdminGroupDetailDto | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -145,7 +145,7 @@ export function AdminGroups() {
     ]);
 
     if (detailRes.ok && detailRes.data) setDetail(detailRes.data);
-    else setDetailError(detailRes.error ?? "Không tải được chi tiết nhóm.");
+    else setDetailError(detailRes.error ?? "Could not load group details.");
 
     if (actRes.ok && actRes.data) setActivity(actRes.data);
     setActivityLoading(false);
@@ -163,7 +163,7 @@ export function AdminGroups() {
   const runAction = useCallback(async () => {
     if (!actionTarget) return;
     const reason = actionReason.trim();
-    // Thiếu lý do → BE trả 400 → chặn trước ở UI.
+    // Missing reason → the backend returns 400 → block it in the UI.
     if (!reason) return;
 
     setActionBusy(true);
@@ -181,15 +181,15 @@ export function AdminGroups() {
         visible: true,
         tone: "success",
         message: isArchive
-          ? `Đã lưu trữ nhóm “${actionTarget.group.name}”.`
-          : `Đã khôi phục nhóm “${actionTarget.group.name}”.`,
+          ? `Archived group “${actionTarget.group.name}”.`
+          : `Restored group “${actionTarget.group.name}”.`,
       });
       reload();
     } else {
       setToast({
         visible: true,
         tone: "error",
-        message: res.error ?? "Không thực hiện được thao tác.",
+        message: res.error ?? "The operation could not be completed.",
       });
     }
   }, [actionTarget, actionReason, reload]);
@@ -206,66 +206,66 @@ export function AdminGroups() {
 
       <div className="adm-page-head">
         <div>
-          <span className="adm-eyebrow">QUẢN LÝ NHÓM</span>
-          <h1 className="adm-page-title">Nhóm làm việc</h1>
+          <span className="adm-eyebrow">GROUP MANAGEMENT</span>
+          <h1 className="adm-page-title">Work groups</h1>
           <p className="adm-page-sub">
-            Theo dõi nhóm, thành viên và tiến độ. Lưu trữ hoặc khôi phục nhóm đều
-            cần lý do thao tác.
+            Track groups, members and progress. Archiving or restoring a group
+            both require an operation reason.
           </p>
         </div>
       </div>
 
       {/* ============ KPI ============ */}
       {stats && (
-        <section className="adm-kpi-grid" aria-label="Số liệu nhóm">
+        <section className="adm-kpi-grid" aria-label="Group metrics">
           <article className="adm-kpi adm-kpi--accent">
-            <span className="adm-kpi__label">Tổng nhóm</span>
+            <span className="adm-kpi__label">Total groups</span>
             <strong className="adm-kpi__value adm-mono">
               {stats.totalGroups ?? 0}
             </strong>
             <span className="adm-kpi__foot">
-              {stats.activeGroups ?? 0} đang hoạt động ·{" "}
-              {stats.archivedGroups ?? 0} đã lưu trữ
+              {stats.activeGroups ?? 0} active ·{" "}
+              {stats.archivedGroups ?? 0} archived
             </span>
           </article>
           <article className="adm-kpi">
-            <span className="adm-kpi__label">Thành viên</span>
+            <span className="adm-kpi__label">Members</span>
             <strong className="adm-kpi__value adm-mono">
               {stats.totalMembers ?? 0}
             </strong>
-            <span className="adm-kpi__foot">Trong tất cả nhóm</span>
+            <span className="adm-kpi__foot">Across all groups</span>
           </article>
           <article className="adm-kpi">
-            <span className="adm-kpi__label">Việc trong nhóm</span>
+            <span className="adm-kpi__label">Tasks in groups</span>
             <strong className="adm-kpi__value adm-mono">
               {stats.totalTasks ?? 0}
             </strong>
             <span className="adm-kpi__foot">
-              {stats.activeFocusSessions ?? 0} phiên bấm giờ đang chạy
+              {stats.activeFocusSessions ?? 0} running focus sessions
             </span>
           </article>
           <article className="adm-kpi">
-            <span className="adm-kpi__label">Nhóm mới · 30 ngày</span>
+            <span className="adm-kpi__label">New groups · 30 days</span>
             <strong className="adm-kpi__value adm-mono">
               {stats.newGroupsLast30Days ?? 0}
             </strong>
             <span className="adm-kpi__foot">
-              {stats.pendingInvitations ?? 0} lời mời đang chờ
+              {stats.pendingInvitations ?? 0} pending invitations
             </span>
           </article>
         </section>
       )}
 
-      {/* ============ Bộ lọc ============ */}
+      {/* ============ Filters ============ */}
       <section className="adm-card adm-card--filter">
         <div className="adm-filter">
           <div className="adm-field">
-            <span className="adm-label">Tìm kiếm</span>
+            <span className="adm-label">Search</span>
             <input
               className="adm-input"
               type="search"
               value={search}
-              placeholder="Tên nhóm…"
+              placeholder="Group name…"
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
@@ -273,7 +273,7 @@ export function AdminGroups() {
             />
           </div>
           <div className="adm-field">
-            <span className="adm-label">Trạng thái</span>
+            <span className="adm-label">Status</span>
             <select
               className="adm-input adm-select"
               value={status}
@@ -282,9 +282,9 @@ export function AdminGroups() {
                 setPage(1);
               }}
             >
-              <option value="">Tất cả</option>
-              <option value="Active">Đang hoạt động</option>
-              <option value="Archived">Đã lưu trữ</option>
+              <option value="">All</option>
+              <option value="Active">Active</option>
+              <option value="Archived">Archived</option>
             </select>
           </div>
           <div className="adm-filter__actions">
@@ -297,34 +297,34 @@ export function AdminGroups() {
               <span className="material-symbols-outlined" aria-hidden="true">
                 filter_alt_off
               </span>
-              Xoá lọc
+              Clear filters
             </button>
           </div>
         </div>
       </section>
 
-      {/* ============ Bảng nhóm ============ */}
+      {/* ============ Table groups ============ */}
       <section className="adm-card">
         <header className="adm-card__head">
           <div>
-            <span className="adm-eyebrow">DANH SÁCH</span>
-            <h2 className="adm-card__title">Tất cả nhóm</h2>
+            <span className="adm-eyebrow">LIST</span>
+            <h2 className="adm-card__title">All groups</h2>
           </div>
-          <AdminPill tone="accent">{totalCount} nhóm</AdminPill>
+          <AdminPill tone="accent">{totalCount} groups</AdminPill>
         </header>
 
         {loading ? (
-          <AdminLoading label="Đang tải danh sách nhóm…" />
+          <AdminLoading label="Loading group list…" />
         ) : error ? (
           <AdminErrorState message={error} onRetry={reload} />
         ) : items.length === 0 ? (
           <AdminEmptyState
             icon="groups"
-            title="Không có nhóm nào"
+            title="No groups found"
             hint={
               search || status
-                ? "Thử bỏ bộ lọc hoặc đổi từ khoá tìm kiếm."
-                : "Chưa có nhóm nào trong hệ thống."
+                ? "Try clearing the filters or changing the search keyword."
+                : "There are no groups in the system yet."
             }
           />
         ) : (
@@ -332,18 +332,18 @@ export function AdminGroups() {
             <table className="adm-table">
               <thead>
                 <tr>
-                  <th scope="col">Nhóm</th>
-                  <th scope="col">Chủ nhóm</th>
+                  <th scope="col">Group</th>
+                  <th scope="col">Owner</th>
                   <th scope="col" className="adm-table__num">
-                    Thành viên
+                    Members
                   </th>
                   <th scope="col" className="adm-table__num">
-                    Việc
+                    Tasks
                   </th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col">Ngày tạo</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Created</th>
                   <th scope="col" className="adm-table__actions">
-                    Thao tác
+                    Actions
                   </th>
                 </tr>
               </thead>
@@ -385,7 +385,7 @@ export function AdminGroups() {
                           <span className="material-symbols-outlined" aria-hidden="true">
                             visibility
                           </span>
-                          Chi tiết
+                          Details
                         </button>
                         {g.status === "Archived" ? (
                           <button
@@ -399,7 +399,7 @@ export function AdminGroups() {
                             <span className="material-symbols-outlined" aria-hidden="true">
                               unarchive
                             </span>
-                            Khôi phục
+                            Restore
                           </button>
                         ) : (
                           <button
@@ -413,7 +413,7 @@ export function AdminGroups() {
                             <span className="material-symbols-outlined" aria-hidden="true">
                               archive
                             </span>
-                            Lưu trữ
+                            Archive
                           </button>
                         )}
                       </div>
@@ -433,11 +433,11 @@ export function AdminGroups() {
         />
       </section>
 
-      {/* ============ Chi tiết nhóm ============ */}
+      {/* ============ Details groups ============ */}
       <AdminModal
         open={detailId !== null}
-        title={detail?.name ?? "Chi tiết nhóm"}
-        eyebrow="CHI TIẾT NHÓM"
+        title={detail?.name ?? "Group details"}
+        eyebrow="GROUP DETAIL"
         onClose={closeDetail}
         footer={
           <button
@@ -445,21 +445,21 @@ export function AdminGroups() {
             className="adm-btn adm-btn--outline"
             onClick={closeDetail}
           >
-            Đóng
+            Close
           </button>
         }
       >
         {detailLoading ? (
-          <AdminLoading label="Đang tải chi tiết nhóm…" />
+          <AdminLoading label="Loading group details…" />
         ) : detailError ? (
           <AdminErrorState message={detailError} onRetry={() => detailId && void openDetail(detailId)} />
         ) : detail ? (
           <>
             <div className="adm-section">
-              <h3 className="adm-section__title">Thông tin</h3>
+              <h3 className="adm-section__title">Information</h3>
               <div className="adm-meta-list">
                 <div className="adm-meta-row">
-                  <span className="adm-meta-row__label">Trạng thái</span>
+                  <span className="adm-meta-row__label">Status</span>
                   <span className="adm-meta-row__value">
                     <AdminPill tone={statusTone(detail.status)}>
                       {detail.status}
@@ -467,21 +467,21 @@ export function AdminGroups() {
                   </span>
                 </div>
                 <div className="adm-meta-row">
-                  <span className="adm-meta-row__label">Chủ nhóm</span>
+                  <span className="adm-meta-row__label">Owner</span>
                   <span className="adm-meta-row__value adm-mono">
                     {detail.ownerName ?? "—"}
                     {detail.ownerEmail ? ` · ${detail.ownerEmail}` : ""}
                   </span>
                 </div>
                 <div className="adm-meta-row">
-                  <span className="adm-meta-row__label">Ngày tạo</span>
+                  <span className="adm-meta-row__label">Created</span>
                   <span className="adm-meta-row__value adm-mono">
                     {formatDateTime(detail.createdAt)}
                   </span>
                 </div>
                 {detail.description ? (
                   <div className="adm-meta-row">
-                    <span className="adm-meta-row__label">Mô tả</span>
+                    <span className="adm-meta-row__label">Description</span>
                     <span className="adm-meta-row__value">
                       {detail.description}
                     </span>
@@ -489,10 +489,10 @@ export function AdminGroups() {
                 ) : null}
                 {detail.progress ? (
                   <div className="adm-meta-row">
-                    <span className="adm-meta-row__label">Tiến độ</span>
+                    <span className="adm-meta-row__label">Progress</span>
                     <span className="adm-meta-row__value adm-mono">
                       {detail.progress.completedTasks ?? 0}/
-                      {detail.progress.totalTasks ?? 0} việc ·{" "}
+                      {detail.progress.totalTasks ?? 0} tasks ·{" "}
                       {detail.progress.progressPercent ?? 0}%
                     </span>
                   </div>
@@ -502,17 +502,17 @@ export function AdminGroups() {
 
             <div className="adm-section">
               <h3 className="adm-section__title">
-                Thành viên · {detail.members?.length ?? 0}
+                Members · {detail.members?.length ?? 0}
               </h3>
               {!detail.members || detail.members.length === 0 ? (
-                <p className="adm-muted">Nhóm chưa có thành viên.</p>
+                <p className="adm-muted">This group has no members yet.</p>
               ) : (
                 <div className="adm-table-wrap">
                   <table className="adm-table adm-table--compact">
                     <thead>
                       <tr>
-                        <th scope="col">Thành viên</th>
-                        <th scope="col">Vai trò</th>
+                        <th scope="col">Members</th>
+                        <th scope="col">Role</th>
                         <th scope="col">Tham gia</th>
                       </tr>
                     </thead>
@@ -544,11 +544,11 @@ export function AdminGroups() {
             </div>
 
             <div className="adm-section">
-              <h3 className="adm-section__title">Nhật ký hoạt động</h3>
+              <h3 className="adm-section__title">Activity log</h3>
               {activityLoading ? (
-                <AdminLoading label="Đang tải nhật ký…" />
+                <AdminLoading label="Loading activity log…" />
               ) : activity.length === 0 ? (
-                <p className="adm-muted">Chưa có hoạt động nào được ghi nhận.</p>
+                <p className="adm-muted">No activity has been recorded yet.</p>
               ) : (
                 <ul className="adm-activity-list">
                   {activity.map((a) => (
@@ -557,7 +557,7 @@ export function AdminGroups() {
                       <div className="adm-activity-body">
                         <span className="adm-activity-action">{a.action}</span>
                         <span className="adm-activity-meta">
-                          {a.actorName ?? a.actorEmail ?? "Hệ thống"} ·{" "}
+                          {a.actorName ?? a.actorEmail ?? "System"} ·{" "}
                           {formatDateTime(a.createdAt)}
                         </span>
                         {a.detail ? (
@@ -573,21 +573,21 @@ export function AdminGroups() {
         ) : null}
       </AdminModal>
 
-      {/* ============ Archive / Restore (bắt buộc lý do) ============ */}
+      {/* ============ Archive / Restore (reason required) ============ */}
       <AdminConfirmDialog
         open={actionTarget !== null}
         eyebrow={
           actionTarget?.mode === "archive"
-            ? "THAO TÁC KHÔNG THỂ HOÀN TÁC"
-            : "KHÔI PHỤC NHÓM"
+            ? "IRREVERSIBLE ACTION"
+            : "RESTORE GROUP"
         }
         title={
-          actionTarget?.mode === "archive" ? "Lưu trữ nhóm" : "Khôi phục nhóm"
+          actionTarget?.mode === "archive" ? "Archive group" : "Restore group"
         }
         danger={actionTarget?.mode === "archive"}
         busy={actionBusy}
         confirmLabel={
-          actionTarget?.mode === "archive" ? "Lưu trữ" : "Khôi phục"
+          actionTarget?.mode === "archive" ? "Archive" : "Restore"
         }
         reasonRequired
         reason={actionReason}
@@ -597,22 +597,22 @@ export function AdminGroups() {
             <p>
               {actionTarget?.mode === "archive" ? (
                 <>
-                  Lưu trữ nhóm{" "}
-                  <strong>{actionTarget?.group.name}</strong> sẽ ẩn nhóm khỏi
-                  danh sách của các thành viên và gửi thông báo{" "}
-                  <code>GroupStatusChanged</code> cho mọi Leader.
+                  Archive group{" "}
+                  <strong>{actionTarget?.group.name}</strong> will hide the group from
+                  the members' list and send a{" "}
+                  <code>GroupStatusChanged</code> notification to every Leader.
                 </>
               ) : (
                 <>
-                  Khôi phục nhóm <strong>{actionTarget?.group.name}</strong> sẽ
-                  đưa nhóm trở lại trạng thái hoạt động và gửi thông báo cho mọi
+                  Restore group <strong>{actionTarget?.group.name}</strong> will
+                  bring the group back to the active state and notify every
                   Leader.
                 </>
               )}
             </p>
             <p className="adm-confirm__note">
-              Admin không cần là thành viên, nhưng không xem được nội dung bình
-              luận hay lịch cá nhân của nhóm.
+              Admins do not need to be members, but cannot see the group's comments
+              or personal schedule.
             </p>
           </>
         }

@@ -184,7 +184,7 @@ export function AdminOverview() {
 
       <section className="adm-kpi-grid" aria-label="Key metrics">
         <article className="adm-kpi adm-kpi--accent">
-          <span className="adm-kpi__label">Doanh thu</span>
+          <span className="adm-kpi__label">Revenue</span>
           <strong className="adm-kpi__value adm-mono">
             {formatShortVnd(totals?.grossRevenue ?? 0)}
           </strong>
@@ -229,7 +229,8 @@ export function AdminOverview() {
           <span className="adm-kpi__label">Plans on sale</span>
           <strong className="adm-kpi__value adm-mono">{planStats.active.length}</strong>
           <span className="adm-kpi__foot">
-            {planStats.inactive.length} disabled plans · TB {formatVnd(planStats.avgPrice)}
+            {planStats.inactive.length} disabled plans · Avg{" "}
+            {formatVnd(planStats.avgPrice)}
           </span>
         </article>
       </section>

@@ -709,7 +709,11 @@ export async function archiveAdminGroup(
 ): Promise<AdminApiResult<void>> {
   if (!groupId) return { ok: false, error: "groupId is required", status: 400 };
   if (!reason.trim()) {
-    return { ok: false, error: "Vui lòng nhập lý do thao tác.", status: 400 };
+    return {
+      ok: false,
+      error: "Please enter a reason for this change.",
+      status: 400,
+    };
   }
   return adminPost<void>(
     `/api/admin/groups/${encodeURIComponent(groupId)}/archive`,
@@ -729,7 +733,11 @@ export async function restoreAdminGroup(
 ): Promise<AdminApiResult<void>> {
   if (!groupId) return { ok: false, error: "groupId is required", status: 400 };
   if (!reason.trim()) {
-    return { ok: false, error: "Vui lòng nhập lý do thao tác.", status: 400 };
+    return {
+      ok: false,
+      error: "Please enter a reason for this change.",
+      status: 400,
+    };
   }
   return adminPost<void>(
     `/api/admin/groups/${encodeURIComponent(groupId)}/restore`,
@@ -745,14 +753,20 @@ export async function restoreAdminGroup(
 export interface AdminAuditLogDto {
   id: string;
   adminId: string;
-  adminEmail: string;
+  adminEmail: string | null;
   /** `<Bảng>.<Create|Update|Delete>`, riêng status-resync là `StatusResync.Run`. */
-  action: string;
-  targetType: string;
-  targetId: string;
-  /** JSON string (có thể null). */
-  oldValue: string | null;
-  newValue: string | null;
+  action: string | null;
+  targetType: string | null;
+  targetId: string | null;
+  /**
+   * Giá trị trước/sau khi thay đổi.
+   *
+   * ⚠️ BE có thể trả về **object** (đã serialize sẵn) hoặc **string JSON**
+   * tuỳ phiên bản — không nên ép kiểu cứng. Vì vậy giữ union `string | object`
+   * và format ở tầng UI (`formatJson` trong `AdminAuditLogs.tsx`).
+   */
+  oldValue: string | Record<string, unknown> | null;
+  newValue: string | Record<string, unknown> | null;
   /** Nội dung header `X-Admin-Reason`. */
   reason: string | null;
   createdAt: string;

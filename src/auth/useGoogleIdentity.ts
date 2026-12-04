@@ -330,6 +330,97 @@ function waitForElement(
 }
 
 /**
+ * Phát hiện 403 từ Google trên asset của nút (iframe `accounts.google.com/gsi/button`).
+ *
+ * ⚠️ Vì sao cần?
+ * Khi origin hiện tại chưa được whitelist trong **Authorized JavaScript
+ * origins** của OAuth client (hoặc Client ID sai), Google vẫn render iframe
+ * + set `src` → app tưởng nút sẵn sàng → nhưng request asset bị từ chối
+ * **403** → nút chết, bấm không ăn, KHÔNG có thông báo nào cho user.
+ *
+ * Cách phát hiện: **Resource Timing API** (`PerformanceResourceTiming`).
+ * Chrome 109+ expose `responseStatus` → đọc được HTTP status thật của
+ * request asset (kể cả khi server trả 403). Không đọc được nội dung
+ * iframe (cross-origin) nhưng không cần — status là đủ.
+ *
+ * @returns status HTTP của asset nút, hoặc `null` nếu không xác định được.
+ */
+function readButtonAssetStatus(): number | null {
+  if (typeof performance === "undefined") return null;
+
+  const entries = performance.getEntriesByType(
+    "resource",
+  ) as PerformanceResourceTiming[];
+
+  for (const entry of entries) {
+    if (!entry.name.includes("/gsi/button")) continue;
+    // `responseStatus` chỉ có ở Chrome 109+ → nếu undefined thì bỏ qua.
+    const status = (entry as PerformanceResourceTiming & {
+      responseStatus?: number;
+    }).responseStatus;
+    if (typeof status === "number" && status > 0) return status;
+  }
+  return null;
+}
+
+/**
+ * Chờ tối đa `timeoutMs` để **một request asset của nút Google** xuất hiện
+ * trong Resource Timing, rồi trả về status HTTP của nó.
+ *
+ * - 403 → Google từ chối → chắc chắn là lỗi whitelist / Client ID.
+ * - 200 → asset OK → nút sẽ hiện bình thường.
+ * - `null` → không quan sát được (browser cũ / request chưa xong) → caller
+ *   không nên coi là lỗi.
+ */
+function waitForButtonAssetStatus(
+  timeoutMs: number,
+): Promise<number | null> {
+  return new Promise((resolve) => {
+    const existing = readButtonAssetStatus();
+    if (existing !== null) {
+      resolve(existing);
+      return;
+    }
+
+    let observer: PerformanceObserver | null = null;
+    let timer = 0;
+
+    const finish = (status: number | null) => {
+      window.clearTimeout(timer);
+      try {
+        observer?.disconnect();
+      } catch {
+        // Bỏ qua — observer đã bị disconnect.
+      }
+      resolve(status);
+    };
+
+    if (typeof PerformanceObserver !== "undefined") {
+      try {
+        observer = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (!entry.name.includes("/gsi/button")) continue;
+            const status = (entry as PerformanceResourceTiming & {
+              responseStatus?: number;
+            }).responseStatus;
+            if (typeof status === "number" && status > 0) {
+              finish(status);
+              return;
+            }
+          }
+        });
+        // `buffered: true` → nhận cả các entry đã ghi trước khi observer bắt đầu.
+        observer.observe({ type: "resource", buffered: true });
+      } catch {
+        observer = null;
+      }
+    }
+
+    timer = window.setTimeout(() => finish(readButtonAssetStatus()), timeoutMs);
+  });
+}
+
+/**
  * Chờ nút Google của GIS được **render xong** (iframe bên trong đã load).
  *
  * ⚠️ Vì sao KHÔNG dùng mốc thời gian cứng (kiểu "chờ 1,5s rồi coi như
@@ -344,7 +435,7 @@ function waitForElement(
  * Cách đúng: chờ sự kiện `load` của iframe → tức là nút đã hiện ra và dùng
  * được. Timeout chỉ là lưới an toàn, không phải tiêu chí quyết định.
  *
- * @returns `true` nếu nút đã render, `false` nếu hết thời gian chờ.
+ * @returns `true` nếu nút đã render dùng được, `false` nếu hết thời gian chờ.
  */
 function waitForRenderedButton(
   host: HTMLElement,
@@ -544,6 +635,37 @@ export function useGoogleIdentity({
           status: "failed",
           message:
             "Google Sign-In took too long to load. Check your network connection and try again.",
+          canUseButton: false,
+        });
+        return;
+      }
+
+      /*
+       * ⚠️ 403 từ Google — origin chưa whitelist / Client ID sai.
+       *
+       * `renderButton` vẫn tạo iframe và set `src` → app tưởng nút sẵn sàng,
+       * nhưng request asset của nút bị Google từ chối (403) → nút chết, bấm
+       * không ăn, không có thông báo nào cho user.
+       *
+       * → Đọc HTTP status thật của request asset qua Resource Timing API
+       *   (`responseStatus`, Chrome 109+). Nếu là 403 → báo đúng nguyên nhân
+       *   + hướng dẫn cụ thể (thêm origin vào Authorized JavaScript origins).
+       */
+      const assetStatus = await waitForButtonAssetStatus(10_000);
+      if (cancelled) return;
+
+      if (assetStatus === 403 || assetStatus === 401) {
+        // Hiện chính origin đang chạy → user biết cần thêm đúng giá trị này.
+        const origin =
+          typeof window !== "undefined" ? window.location.origin : "this origin";
+        setState({
+          status: "failed",
+          message:
+            `Google blocked the sign-in button on this address (HTTP ${assetStatus}). ` +
+            `The origin "${origin}" is probably not listed in the OAuth client's ` +
+            `Authorized JavaScript origins. Add it in Google Cloud Console → ` +
+            `APIs & Services → OAuth 2.0 Clients → Authorized JavaScript origins, ` +
+            `then reload this page.`,
           canUseButton: false,
         });
         return;

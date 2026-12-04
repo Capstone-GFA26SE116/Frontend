@@ -215,6 +215,14 @@ export function AdminConfirmDialog({
   /** Chỉ hiện lỗi sau khi user đã bấm confirm 1 lần (tránh lỗi ngay khi mở). */
   const [reasonTouched, setReasonTouched] = useState(false);
 
+  // Mỗi lần mở/đóng dialog → xoá cờ "đã thao tác" (reset state trong render,
+  // không dùng effect để tránh cascading render).
+  const [lastOpen, setLastOpen] = useState(open);
+  if (lastOpen !== open) {
+    setLastOpen(open);
+    if (open) setReasonTouched(false);
+  }
+
   return (
     <AdminModal
       open={open}

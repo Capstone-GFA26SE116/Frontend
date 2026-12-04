@@ -632,7 +632,16 @@
 /* ----- Ambient glow: bỏ trong split full-screen -----
    Split 2 cột đã chiếm trọn viewport → 2 blob `::before`/`::after` của
    `.login` chỉ gây horizontal scrollbar (offset âm). Giữ lại nhưng clip
-   trong chính nó để không ảnh hưởng layout. */
+   trong chính nó để không ảnh hưởng layout.
+
+   ⚠️ KHÔNG dùng `filter: blur(...)` ở đây.
+   Blob có `animation: ... infinite` → transform đổi mỗi frame → nếu còn
+   filter blur thì browser phải rasterize lại vùng blur 18rem (18rem × 2)
+   MỖI frame → rất nặng, thường thấy trong console dưới dạng:
+   "[Violation] 'requestAnimationFrame' handler took 179ms".
+
+   radial-gradient với `transparent 70%` đã cho biên mềm sẵn → bỏ filter
+   là mất gần như không, mà frame nhanh lại. */
 .login {
   position: relative;
   isolation: isolate;
@@ -647,7 +656,6 @@
   width: 18rem;
   height: 18rem;
   border-radius: 9999px;
-  filter: blur(64px);
   pointer-events: none;
   will-change: transform;
 }
@@ -655,10 +663,13 @@
 .login::before {
   top: -4rem;
   right: -6rem;
+  /* Nhiều stop hơn để biên mềm (thay cho `filter: blur` — xem ghi chú ở trên). */
   background: radial-gradient(
     circle,
-    rgba(0, 217, 146, 0.1), /* primary green tint */
-    transparent 70%
+    rgba(0, 217, 146, 0.14) 0%,
+    rgba(0, 217, 146, 0.08) 35%,
+    rgba(0, 217, 146, 0.03) 60%,
+    transparent 80%
   );
   animation: login-blob-a 14s ease-in-out infinite;
 }
@@ -668,8 +679,10 @@
   left: -5rem;
   background: radial-gradient(
     circle,
-    rgba(61, 58, 57, 0.14), /* hairline hue */
-    transparent 70%
+    rgba(61, 58, 57, 0.2) 0%,
+    rgba(61, 58, 57, 0.12) 35%,
+    rgba(61, 58, 57, 0.05) 60%,
+    transparent 80%
   );
   animation: login-blob-b 18s ease-in-out infinite;
 }

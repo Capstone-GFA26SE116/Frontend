@@ -143,6 +143,11 @@ export function AdminPlans() {
   const [deleteReason, setDeleteReason] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
 
+  // --- Enable / Disable (reason required) ---
+  const [toggleTarget, setToggleTarget] = useState<SubscriptionPlanDto | null>(null);
+  const [toggleReason, setToggleReason] = useState("");
+  const [toggleBusy, setToggleBusy] = useState(false);
+
   const closeToast = useCallback(() => setToast(EMPTY_TOAST), []);
 
   const { data: plans, loading, error, reload } = useAdminLoad(
@@ -296,11 +301,15 @@ export function AdminPlans() {
 
     const freeError = validateFreePlan(plan, payload);
     if (freeError) {
+      setToggleTarget(null);
       setToast({ visible: true, tone: "error", message: freeError });
       return;
     }
 
+    setToggleBusy(true);
     const res = await updateSubscriptionPlan(plan.id, payload, reason);
+    setToggleBusy(false);
+
     if (!res.ok) {
       setToast({
         visible: true,
@@ -310,6 +319,8 @@ export function AdminPlans() {
       return;
     }
 
+    setToggleTarget(null);
+    setToggleReason("");
     setToast({
       visible: true,
       tone: "success",
@@ -463,12 +474,8 @@ export function AdminPlans() {
                       type="button"
                       className="adm-btn adm-btn--outline adm-btn--sm"
                       onClick={() => {
-                        const reason = window.prompt(
-                          `Reason to ${plan.isActive ? "disable" : "enable"} the plan "${plan.name}" (required):`,
-                        );
-                        if (reason && reason.trim()) {
-                          void handleToggleActive(plan, reason.trim());
-                        }
+                        setToggleTarget(plan);
+                        setToggleReason("");
                       }}
                       disabled={free}
                       title={free ? "The Free plan cannot be disabled" : undefined}
@@ -658,6 +665,59 @@ export function AdminPlans() {
           )}
         </div>
       </AdminModal>
+
+      {/* ============ Enable / Disable plan ============ */}
+      <AdminConfirmDialog
+        open={toggleTarget !== null}
+        eyebrow={
+          toggleTarget?.isActive ? "TAKE OFF THE SHELF" : "PUT BACK ON SALE"
+        }
+        title={
+          toggleTarget?.isActive
+            ? "Disable subscription plan"
+            : "Enable subscription plan"
+        }
+        busy={toggleBusy}
+        danger={toggleTarget?.isActive ?? false}
+        confirmLabel={toggleTarget?.isActive ? "Disable plan" : "Enable plan"}
+        reasonRequired
+        reason={toggleReason}
+        onReasonChange={setToggleReason}
+        message={
+          toggleTarget?.isActive ? (
+            <>
+              <p>
+                Disable plan <strong>{toggleTarget.name}</strong>?
+              </p>
+              <p className="adm-confirm__note">
+                It will no longer be offered to users. People already on this plan
+                keep their current limits and their subscription keeps running — only
+                new and renewing customers are affected. You can enable it again
+                later.
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                Put plan <strong>{toggleTarget?.name}</strong> back on sale?
+              </p>
+              <p className="adm-confirm__note">
+                It will be visible to users again and new customers will be able to
+                buy it.
+              </p>
+            </>
+          )
+        }
+        onClose={() => {
+          if (toggleBusy) return;
+          setToggleTarget(null);
+          setToggleReason("");
+        }}
+        onConfirm={() => {
+          if (!toggleTarget) return;
+          void handleToggleActive(toggleTarget, toggleReason.trim());
+        }}
+      />
 
       {/* ============ Delete plan ============ */}
       <AdminConfirmDialog

@@ -1930,6 +1930,70 @@
 }
 
 /* ================================================================
+ * AUDIT DIFF — bảng "Before → After"
+ * ================================================================ */
+
+.adm-table--diff {
+  table-layout: fixed;
+}
+
+.adm-table--diff th:first-child,
+.adm-table--diff td:first-child {
+  width: 34%;
+}
+
+.adm-diff__field {
+  color: var(--adm-ink);
+  font-weight: 600;
+}
+
+.adm-diff__cell {
+  color: var(--adm-body);
+  overflow-wrap: anywhere;
+}
+
+.adm-diff__cell--before {
+  background: var(--adm-danger-wash);
+  color: var(--adm-danger);
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 107, 107, 0.5);
+}
+
+.adm-diff__cell--after {
+  background: var(--adm-primary-wash);
+  color: var(--adm-primary);
+  font-weight: 600;
+}
+
+/* Field mới thêm / bị gỡ → dấu hiệu riêng ở cột Field. */
+.adm-diff__row--added .adm-diff__field::after,
+.adm-diff__row--removed .adm-diff__field::after {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.adm-diff__row--added .adm-diff__field::after {
+  background: var(--adm-primary-wash);
+  border: 1px solid rgba(0, 217, 146, 0.35);
+  color: var(--adm-primary);
+  content: "Added";
+}
+
+.adm-diff__row--removed .adm-diff__field::after {
+  background: var(--adm-danger-wash);
+  border: 1px solid rgba(255, 107, 107, 0.35);
+  color: var(--adm-danger);
+  content: "Removed";
+}
+
+/* ================================================================
  * CALLOUT
  * ================================================================ */
 

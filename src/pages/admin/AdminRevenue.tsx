@@ -195,7 +195,7 @@ export function AdminRevenue() {
       <div className="adm-page-head">
         <div>
           <span className="adm-eyebrow">FINANCIAL REPORT</span>
-          <h1 className="adm-page-title">Doanh thu</h1>
+          <h1 className="adm-page-title">Revenue</h1>
           <p className="adm-page-sub">
             Revenue is calculated from the payment date of successful transactions.
           </p>
@@ -294,7 +294,7 @@ export function AdminRevenue() {
           {/* ============ KPI ============ */}
           <section className="adm-kpi-grid" aria-label="Revenue overview">
             <article className="adm-kpi adm-kpi--accent">
-              <span className="adm-kpi__label">Doanh thu</span>
+              <span className="adm-kpi__label">Revenue</span>
               <strong className="adm-kpi__value adm-mono">
                 {formatShortVnd(totals?.grossRevenue ?? 0)}
               </strong>
@@ -378,7 +378,7 @@ export function AdminRevenue() {
                 <div className="adm-legend">
                   <span className="adm-legend__item">
                     <span className="adm-legend__swatch adm-legend__swatch--net" />
-                    Doanh thu
+                    Revenue
                   </span>
                 </div>
               </div>
@@ -401,7 +401,7 @@ export function AdminRevenue() {
                 <thead>
                   <tr>
                     <th scope="col">{groupBy === "plan" ? "Plan" : "Period"}</th>
-                    <th scope="col" className="adm-table__num">Doanh thu</th>
+                    <th scope="col" className="adm-table__num">Revenue</th>
                     <th scope="col" className="adm-table__num">Transactions</th>
                     <th scope="col" className="adm-table__num">Share</th>
                   </tr>

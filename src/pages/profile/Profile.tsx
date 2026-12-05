@@ -131,9 +131,8 @@ export function ProfilePage() {
     null,
   );
   /** Bản gốc khi mở form — dùng để biết user đã sửa gì chưa. */
-  const [settingsInitial, setSettingsInitial] = useState<SettingsFormState | null>(
-    null,
-  );
+  const [settingsInitial, setSettingsInitial] =
+    useState<SettingsFormState | null>(null);
   const [settingsErrors, setSettingsErrors] = useState<SettingsFieldErrors>({});
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -203,8 +202,7 @@ export function ProfilePage() {
 
   /** Gói Free -> CTA "Upgrade"; gói trả phí -> CTA "Manage plan". */
   const isFreePlan = useMemo(() => {
-    const raw =
-      me?.currentSubscription?.planName || me?.currentPlanName || "";
+    const raw = me?.currentSubscription?.planName || me?.currentPlanName || "";
     const key = raw.trim().toLowerCase();
     return (
       key === "" ||
@@ -702,662 +700,679 @@ export function ProfilePage() {
               </dl>
             </article>
 
-            {/* ============ Work rhythm ============ */}
-            <article
-              className={`prof-card prof-card--work prof-anim${mounted ? " is-in" : ""}`}
-              style={cardDelay(1)}
-            >
-              <div className="prof-card__head">
-                <span className="prof-card__eyebrow">Schedule defaults</span>
-                <div className="prof-card__head-tools">
-                  {settingsSaved ? (
-                    <span className="prof-saved-chip" role="status">
-                      <span className="material-symbols-outlined prof-icon-16">
-                        check_circle
+            {/* ============ Left column: Schedule defaults + Integrations ============ */}
+            <div className="prof-col">
+              {/* ============ Work rhythm ============ */}
+              <article
+                className={`prof-card prof-card--work prof-anim${mounted ? " is-in" : ""}`}
+                style={cardDelay(1)}
+              >
+                <div className="prof-card__head">
+                  <span className="prof-card__eyebrow">Schedule defaults</span>
+                  <div className="prof-card__head-tools">
+                    {settingsSaved ? (
+                      <span className="prof-saved-chip" role="status">
+                        <span className="material-symbols-outlined prof-icon-16">
+                          check_circle
+                        </span>
+                        Saved
                       </span>
-                      Saved
+                    ) : (
+                      <button
+                        type="button"
+                        className="prof-edit-btn"
+                        onClick={openSettings}
+                        title="Edit schedule defaults"
+                        aria-label="Edit schedule defaults"
+                        aria-expanded={settingsOpen}
+                      >
+                        <span className="material-symbols-outlined prof-icon-16">
+                          edit
+                        </span>
+                      </button>
+                    )}
+                    <span className="material-symbols-outlined prof-card__icon">
+                      schedule
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="prof-edit-btn"
-                      onClick={openSettings}
-                      title="Edit schedule defaults"
-                      aria-label="Edit schedule defaults"
-                      aria-expanded={settingsOpen}
-                    >
-                      <span className="material-symbols-outlined prof-icon-16">
-                        edit
+                  </div>
+                </div>
+                <h3 className="prof-card__title">Working rhythm</h3>
+
+                {/* ---- Form chỉnh sửa cài đặt giờ làm ---- */}
+                {settingsOpen && settingsForm ? (
+                  <div className="prof-settings">
+                    <div className="prof-settings__grid">
+                      {/* Giờ bắt đầu */}
+                      <div className="prof-settings__field">
+                        <label
+                          className="prof-settings__label"
+                          htmlFor="ps-start"
+                        >
+                          Start time
+                        </label>
+                        <input
+                          id="ps-start"
+                          type="time"
+                          className={
+                            "prof-settings__input prof-mono" +
+                            (settingsErrors.workDayStart
+                              ? " prof-settings__input--error"
+                              : "")
+                          }
+                          value={settingsForm.workDayStart}
+                          onChange={(e) =>
+                            setSettingsField("workDayStart", e.target.value)
+                          }
+                          disabled={settingsSaving}
+                        />
+                        {settingsErrors.workDayStart && (
+                          <span className="prof-settings__error" role="alert">
+                            {settingsErrors.workDayStart}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Giờ kết thúc */}
+                      <div className="prof-settings__field">
+                        <label
+                          className="prof-settings__label"
+                          htmlFor="ps-end"
+                        >
+                          End time
+                        </label>
+                        <input
+                          id="ps-end"
+                          type="time"
+                          className={
+                            "prof-settings__input prof-mono" +
+                            (settingsErrors.workDayEnd
+                              ? " prof-settings__input--error"
+                              : "")
+                          }
+                          value={settingsForm.workDayEnd}
+                          onChange={(e) =>
+                            setSettingsField("workDayEnd", e.target.value)
+                          }
+                          disabled={settingsSaving}
+                        />
+                        {settingsErrors.workDayEnd && (
+                          <span className="prof-settings__error" role="alert">
+                            {settingsErrors.workDayEnd}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Múi giờ */}
+                      <div className="prof-settings__field prof-settings__field--wide">
+                        <label className="prof-settings__label" htmlFor="ps-tz">
+                          Time zone
+                        </label>
+                        <select
+                          id="ps-tz"
+                          className={
+                            "prof-settings__input prof-settings__input--select prof-mono" +
+                            (settingsErrors.timeZone
+                              ? " prof-settings__input--error"
+                              : "")
+                          }
+                          value={settingsForm.timeZone}
+                          onChange={(e) =>
+                            setSettingsField("timeZone", e.target.value)
+                          }
+                          disabled={settingsSaving}
+                        >
+                          {/* Luôn giữ giá trị hiện tại trong danh sách (có thể
+                            không nằm trong COMMON_TIME_ZONES). */}
+                          {!COMMON_TIME_ZONES.some(
+                            (tz) => tz.id === settingsForm.timeZone,
+                          ) && (
+                            <option value={settingsForm.timeZone}>
+                              {settingsForm.timeZone}
+                            </option>
+                          )}
+                          {COMMON_TIME_ZONES.map((tz) => (
+                            <option key={tz.id} value={tz.id}>
+                              {tz.label} · {tz.id}
+                            </option>
+                          ))}
+                        </select>
+                        {settingsErrors.timeZone && (
+                          <span className="prof-settings__error" role="alert">
+                            {settingsErrors.timeZone}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Buffer */}
+                      <div className="prof-settings__field">
+                        <label
+                          className="prof-settings__label"
+                          htmlFor="ps-buffer"
+                        >
+                          Default buffer
+                        </label>
+                        <div className="prof-settings__suffix">
+                          <input
+                            id="ps-buffer"
+                            type="number"
+                            min={0}
+                            max={120}
+                            step={5}
+                            className={
+                              "prof-settings__input prof-mono" +
+                              (settingsErrors.defaultBufferMinutes
+                                ? " prof-settings__input--error"
+                                : "")
+                            }
+                            value={settingsForm.defaultBufferMinutes}
+                            onChange={(e) =>
+                              setSettingsField(
+                                "defaultBufferMinutes",
+                                Number(e.target.value),
+                              )
+                            }
+                            disabled={settingsSaving}
+                          />
+                          <span className="prof-settings__unit">min</span>
+                        </div>
+                        {settingsErrors.defaultBufferMinutes && (
+                          <span className="prof-settings__error" role="alert">
+                            {settingsErrors.defaultBufferMinutes}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Reminder */}
+                      <div className="prof-settings__field">
+                        <label
+                          className="prof-settings__label"
+                          htmlFor="ps-reminder"
+                        >
+                          Reminder lead
+                        </label>
+                        <div className="prof-settings__suffix">
+                          <input
+                            id="ps-reminder"
+                            type="number"
+                            min={0}
+                            max={120}
+                            step={5}
+                            className={
+                              "prof-settings__input prof-mono" +
+                              (settingsErrors.reminderLeadMinutes
+                                ? " prof-settings__input--error"
+                                : "")
+                            }
+                            value={settingsForm.reminderLeadMinutes}
+                            onChange={(e) =>
+                              setSettingsField(
+                                "reminderLeadMinutes",
+                                Number(e.target.value),
+                              )
+                            }
+                            disabled={settingsSaving}
+                          />
+                          <span className="prof-settings__unit">min</span>
+                        </div>
+                        {settingsErrors.reminderLeadMinutes && (
+                          <span className="prof-settings__error" role="alert">
+                            {settingsErrors.reminderLeadMinutes}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Cuối tuần */}
+                    <label className="prof-settings__check">
+                      <input
+                        type="checkbox"
+                        checked={settingsForm.worksOnWeekend}
+                        onChange={(e) =>
+                          setSettingsField("worksOnWeekend", e.target.checked)
+                        }
+                        disabled={settingsSaving}
+                      />
+                      <span
+                        className="prof-settings__check-box"
+                        aria-hidden="true"
+                      >
+                        <span className="material-symbols-outlined prof-icon-14">
+                          check
+                        </span>
                       </span>
-                    </button>
-                  )}
+                      <span className="prof-settings__check-text">
+                        I also work on weekends
+                      </span>
+                    </label>
+
+                    {settingsError && (
+                      <div className="prof-settings__alert" role="alert">
+                        <span className="material-symbols-outlined prof-icon-16">
+                          error
+                        </span>
+                        <span>{settingsError}</span>
+                      </div>
+                    )}
+
+                    {/* Actions */}
+                    <div className="prof-settings__actions">
+                      <button
+                        type="button"
+                        className="prof-btn prof-btn--primary prof-btn--sm"
+                        onClick={() => void saveSettings()}
+                        disabled={settingsSaving}
+                      >
+                        {settingsSaving ? (
+                          <>
+                            <span className="material-symbols-outlined prof-icon-16 prof-spin">
+                              progress_activity
+                            </span>
+                            Saving
+                          </>
+                        ) : (
+                          <>
+                            <span className="material-symbols-outlined prof-icon-16">
+                              check
+                            </span>
+                            Save changes
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="prof-btn prof-btn--soft prof-btn--sm"
+                        onClick={closeSettings}
+                        disabled={settingsSaving}
+                      >
+                        Cancel
+                      </button>
+                      {settingsInitial &&
+                        !isSettingsFormDirty(settingsForm, settingsInitial) && (
+                          <span className="prof-settings__hint">
+                            No changes yet
+                          </span>
+                        )}
+                    </div>
+
+                    <p className="prof-settings__note">
+                      Changing your work hours recalculates the 24
+                      productive-hour points used when planning your schedule.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Timeline ngày làm việc */}
+                    {timeline && (
+                      <div className="prof-timeline">
+                        <div className="prof-timeline__track">
+                          <div
+                            className="prof-timeline__fill"
+                            style={{
+                              left: `${timeline.left}%`,
+                              width: `${timeline.width}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="prof-timeline__axis">
+                          <span>06:00</span>
+                          <span>12:00</span>
+                          <span>18:00</span>
+                          <span>22:00</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Chips ngày trong tuần */}
+                    <div
+                      className="prof-days"
+                      role="list"
+                      aria-label="Working days"
+                    >
+                      {WEEKDAYS.map((d, i) => (
+                        <span
+                          key={d}
+                          role="listitem"
+                          className={
+                            "prof-day" +
+                            (activeDays.has(i) ? " prof-day--on" : "")
+                          }
+                          style={{ animationDelay: `${i * 45}ms` }}
+                        >
+                          {d.slice(0, 1)}
+                        </span>
+                      ))}
+                    </div>
+
+                    <dl className="prof-hours">
+                      <div className="prof-hours__slot">
+                        <dt className="prof-hours__label">Work day</dt>
+                        <dd className="prof-hours__value prof-mono">
+                          {fmtClock(me?.workDayStart)} →{" "}
+                          {fmtClock(me?.workDayEnd)}
+                        </dd>
+                      </div>
+                      <div className="prof-hours__slot">
+                        <dt className="prof-hours__label">Days</dt>
+                        <dd className="prof-hours__value">{workDays ?? "—"}</dd>
+                      </div>
+                      <div className="prof-hours__slot">
+                        <dt className="prof-hours__label">Default buffer</dt>
+                        <dd className="prof-hours__value prof-mono">
+                          {fmtMinutes(me?.defaultBufferMinutes)}
+                        </dd>
+                      </div>
+                      <div className="prof-hours__slot">
+                        <dt className="prof-hours__label">Reminder lead</dt>
+                        <dd className="prof-hours__value prof-mono">
+                          {fmtMinutes(me?.reminderLeadMinutes)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </>
+                )}
+              </article>
+              {/* ============ Integrations ============ */}
+              <article
+                className={`prof-card prof-card--gcal prof-anim${mounted ? " is-in" : ""}`}
+                style={cardDelay(3)}
+              >
+                <div className="prof-card__head">
+                  <span className="prof-card__eyebrow">Integrations</span>
                   <span className="material-symbols-outlined prof-card__icon">
-                    schedule
+                    hub
                   </span>
                 </div>
-              </div>
-              <h3 className="prof-card__title">Working rhythm</h3>
+                <h3 className="prof-card__title">Google Calendar</h3>
 
-              {/* ---- Form chỉnh sửa cài đặt giờ làm ---- */}
-              {settingsOpen && settingsForm ? (
-                <div className="prof-settings">
-                  <div className="prof-settings__grid">
-                    {/* Giờ bắt đầu */}
-                    <div className="prof-settings__field">
-                      <label className="prof-settings__label" htmlFor="ps-start">
-                        Start time
-                      </label>
-                      <input
-                        id="ps-start"
-                        type="time"
-                        className={
-                          "prof-settings__input prof-mono" +
-                          (settingsErrors.workDayStart
-                            ? " prof-settings__input--error"
-                            : "")
-                        }
-                        value={settingsForm.workDayStart}
-                        onChange={(e) =>
-                          setSettingsField("workDayStart", e.target.value)
-                        }
-                        disabled={settingsSaving}
-                      />
-                      {settingsErrors.workDayStart && (
-                        <span className="prof-settings__error" role="alert">
-                          {settingsErrors.workDayStart}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Giờ kết thúc */}
-                    <div className="prof-settings__field">
-                      <label className="prof-settings__label" htmlFor="ps-end">
-                        End time
-                      </label>
-                      <input
-                        id="ps-end"
-                        type="time"
-                        className={
-                          "prof-settings__input prof-mono" +
-                          (settingsErrors.workDayEnd
-                            ? " prof-settings__input--error"
-                            : "")
-                        }
-                        value={settingsForm.workDayEnd}
-                        onChange={(e) =>
-                          setSettingsField("workDayEnd", e.target.value)
-                        }
-                        disabled={settingsSaving}
-                      />
-                      {settingsErrors.workDayEnd && (
-                        <span className="prof-settings__error" role="alert">
-                          {settingsErrors.workDayEnd}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Múi giờ */}
-                    <div className="prof-settings__field prof-settings__field--wide">
-                      <label className="prof-settings__label" htmlFor="ps-tz">
-                        Time zone
-                      </label>
-                      <select
-                        id="ps-tz"
-                        className={
-                          "prof-settings__input prof-settings__input--select prof-mono" +
-                          (settingsErrors.timeZone
-                            ? " prof-settings__input--error"
-                            : "")
-                        }
-                        value={settingsForm.timeZone}
-                        onChange={(e) =>
-                          setSettingsField("timeZone", e.target.value)
-                        }
-                        disabled={settingsSaving}
-                      >
-                        {/* Luôn giữ giá trị hiện tại trong danh sách (có thể
-                            không nằm trong COMMON_TIME_ZONES). */}
-                        {!COMMON_TIME_ZONES.some(
-                          (tz) => tz.id === settingsForm.timeZone,
-                        ) && (
-                          <option value={settingsForm.timeZone}>
-                            {settingsForm.timeZone}
-                          </option>
-                        )}
-                        {COMMON_TIME_ZONES.map((tz) => (
-                          <option key={tz.id} value={tz.id}>
-                            {tz.label} · {tz.id}
-                          </option>
-                        ))}
-                      </select>
-                      {settingsErrors.timeZone && (
-                        <span className="prof-settings__error" role="alert">
-                          {settingsErrors.timeZone}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Buffer */}
-                    <div className="prof-settings__field">
-                      <label
-                        className="prof-settings__label"
-                        htmlFor="ps-buffer"
-                      >
-                        Default buffer
-                      </label>
-                      <div className="prof-settings__suffix">
-                        <input
-                          id="ps-buffer"
-                          type="number"
-                          min={0}
-                          max={120}
-                          step={5}
-                          className={
-                            "prof-settings__input prof-mono" +
-                            (settingsErrors.defaultBufferMinutes
-                              ? " prof-settings__input--error"
-                              : "")
-                          }
-                          value={settingsForm.defaultBufferMinutes}
-                          onChange={(e) =>
-                            setSettingsField(
-                              "defaultBufferMinutes",
-                              Number(e.target.value),
-                            )
-                          }
-                          disabled={settingsSaving}
-                        />
-                        <span className="prof-settings__unit">min</span>
-                      </div>
-                      {settingsErrors.defaultBufferMinutes && (
-                        <span className="prof-settings__error" role="alert">
-                          {settingsErrors.defaultBufferMinutes}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Reminder */}
-                    <div className="prof-settings__field">
-                      <label
-                        className="prof-settings__label"
-                        htmlFor="ps-reminder"
-                      >
-                        Reminder lead
-                      </label>
-                      <div className="prof-settings__suffix">
-                        <input
-                          id="ps-reminder"
-                          type="number"
-                          min={0}
-                          max={120}
-                          step={5}
-                          className={
-                            "prof-settings__input prof-mono" +
-                            (settingsErrors.reminderLeadMinutes
-                              ? " prof-settings__input--error"
-                              : "")
-                          }
-                          value={settingsForm.reminderLeadMinutes}
-                          onChange={(e) =>
-                            setSettingsField(
-                              "reminderLeadMinutes",
-                              Number(e.target.value),
-                            )
-                          }
-                          disabled={settingsSaving}
-                        />
-                        <span className="prof-settings__unit">min</span>
-                      </div>
-                      {settingsErrors.reminderLeadMinutes && (
-                        <span className="prof-settings__error" role="alert">
-                          {settingsErrors.reminderLeadMinutes}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Cuối tuần */}
-                  <label className="prof-settings__check">
-                    <input
-                      type="checkbox"
-                      checked={settingsForm.worksOnWeekend}
-                      onChange={(e) =>
-                        setSettingsField("worksOnWeekend", e.target.checked)
-                      }
-                      disabled={settingsSaving}
-                    />
-                    <span className="prof-settings__check-box" aria-hidden="true">
-                      <span className="material-symbols-outlined prof-icon-14">
-                        check
-                      </span>
+                <div className="prof-integration">
+                  <span
+                    className="prof-integration__dot"
+                    data-tone={gcal.tone}
+                    aria-hidden="true"
+                  />
+                  <span className="prof-integration__label">{gcal.label}</span>
+                  <Link to="/schedule" className="prof-link">
+                    Manage
+                    <span className="material-symbols-outlined prof-icon-14">
+                      arrow_forward
                     </span>
-                    <span className="prof-settings__check-text">
-                      I also work on weekends
-                    </span>
-                  </label>
-
-                  {settingsError && (
-                    <div className="prof-settings__alert" role="alert">
-                      <span className="material-symbols-outlined prof-icon-16">
-                        error
-                      </span>
-                      <span>{settingsError}</span>
-                    </div>
-                  )}
-
-                  {/* Actions */}
-                  <div className="prof-settings__actions">
-                    <button
-                      type="button"
-                      className="prof-btn prof-btn--primary prof-btn--sm"
-                      onClick={() => void saveSettings()}
-                      disabled={settingsSaving}
-                    >
-                      {settingsSaving ? (
-                        <>
-                          <span className="material-symbols-outlined prof-icon-16 prof-spin">
-                            progress_activity
-                          </span>
-                          Saving
-                        </>
-                      ) : (
-                        <>
-                          <span className="material-symbols-outlined prof-icon-16">
-                            check
-                          </span>
-                          Save changes
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="prof-btn prof-btn--soft prof-btn--sm"
-                      onClick={closeSettings}
-                      disabled={settingsSaving}
-                    >
-                      Cancel
-                    </button>
-                    {settingsInitial &&
-                      !isSettingsFormDirty(settingsForm, settingsInitial) && (
-                        <span className="prof-settings__hint">No changes yet</span>
-                      )}
-                  </div>
-
-                  <p className="prof-settings__note">
-                    Changing your work hours recalculates the 24 productive-hour
-                    points used when planning your schedule.
-                  </p>
+                  </Link>
                 </div>
-              ) : (
-                <>
-                  {/* Timeline ngày làm việc */}
-                  {timeline && (
-                    <div className="prof-timeline">
-                      <div className="prof-timeline__track">
-                        <div
-                          className="prof-timeline__fill"
-                          style={{
-                            left: `${timeline.left}%`,
-                            width: `${timeline.width}%`,
-                          }}
-                        />
-                      </div>
-                      <div className="prof-timeline__axis">
-                        <span>06:00</span>
-                        <span>12:00</span>
-                        <span>18:00</span>
-                        <span>22:00</span>
-                      </div>
-                    </div>
-                  )}
 
-                  {/* Chips ngày trong tuần */}
-                  <div
-                    className="prof-days"
-                    role="list"
-                    aria-label="Working days"
-                  >
-                    {WEEKDAYS.map((d, i) => (
-                      <span
-                        key={d}
-                        role="listitem"
-                        className={
-                          "prof-day" +
-                          (activeDays.has(i) ? " prof-day--on" : "")
-                        }
-                        style={{ animationDelay: `${i * 45}ms` }}
-                      >
-                        {d.slice(0, 1)}
-                      </span>
-                    ))}
+                <p className="prof-card__hint">
+                  Two-way sync mirrors your scheduled blocks into your Google
+                  account and pulls external events back.
+                </p>
+              </article>
+            </div>
+
+            {/* ============ Right column: Your subscription ============ */}
+            <div className="prof-col">
+              {/* ============ Subscription ============ */}
+              <article
+                className={`prof-card prof-card--billing prof-anim${mounted ? " is-in" : ""}`}
+                style={cardDelay(2)}
+              >
+                <div className="prof-card__head">
+                  <span className="prof-card__eyebrow">Your subscription</span>
+                  <span className="material-symbols-outlined prof-card__icon">
+                    workspace_premium
+                  </span>
+                </div>
+
+                <div className="prof-plan">
+                  <div className="prof-plan__badge">
+                    <span className="material-symbols-outlined prof-icon-20">
+                      {isFreePlan ? "bolt" : "workspace_premium"}
+                    </span>
                   </div>
+                  <div className="prof-plan__body">
+                    <h3 className="prof-card__title">{currentPlanTitle}</h3>
+                    <p className="prof-card__hint">
+                      {isFreePlan
+                        ? "Upgrade to unlock deeper planning and unlimited AI blocks."
+                        : `Your workspace runs on the ${currentPlanTitle} plan.`}
+                    </p>
+                  </div>
+                </div>
 
-                  <dl className="prof-hours">
-                    <div className="prof-hours__slot">
-                      <dt className="prof-hours__label">Work day</dt>
-                      <dd className="prof-hours__value prof-mono">
-                        {fmtClock(me?.workDayStart)} → {fmtClock(me?.workDayEnd)}
+                {me?.currentSubscription && (
+                  <dl className="prof-fields prof-fields--2">
+                    <div className="prof-field">
+                      <dt>Plan</dt>
+                      <dd className="prof-plan-chip">
+                        <span className="material-symbols-outlined prof-icon-16">
+                          {isFreePlan ? "bolt" : "workspace_premium"}
+                        </span>
+                        <span>{currentPlanTitle}</span>
                       </dd>
                     </div>
-                    <div className="prof-hours__slot">
-                      <dt className="prof-hours__label">Days</dt>
-                      <dd className="prof-hours__value">{workDays ?? "—"}</dd>
-                    </div>
-                    <div className="prof-hours__slot">
-                      <dt className="prof-hours__label">Default buffer</dt>
-                      <dd className="prof-hours__value prof-mono">
-                        {fmtMinutes(me?.defaultBufferMinutes)}
-                      </dd>
-                    </div>
-                    <div className="prof-hours__slot">
-                      <dt className="prof-hours__label">Reminder lead</dt>
-                      <dd className="prof-hours__value prof-mono">
-                        {fmtMinutes(me?.reminderLeadMinutes)}
-                      </dd>
+                    <div className="prof-field">
+                      <dt>Renews on</dt>
+                      <dd className="prof-mono">{fmtDate(planEndAt)}</dd>
                     </div>
                   </dl>
-                </>
-              )}
-            </article>
+                )}
 
-            {/* ============ Subscription ============ */}
-            <article
-              className={`prof-card prof-card--billing prof-anim${mounted ? " is-in" : ""}`}
-              style={cardDelay(2)}
-            >
-              <div className="prof-card__head">
-                <span className="prof-card__eyebrow">Your subscription</span>
-                <span className="material-symbols-outlined prof-card__icon">
-                  workspace_premium
-                </span>
-              </div>
+                {/* ============ Hạn mức project / nhóm (GET /api/me/usage) ============ */}
+                {projectQuota && (
+                  <div className="prof-usage">
+                    <div className="prof-usage__head">
+                      <span className="prof-scheduled__label">
+                        Projects & groups
+                      </span>
+                      <span className="prof-mono prof-usage__count">
+                        {projectQuota.used} / {projectQuota.limit}
+                      </span>
+                    </div>
+                    <div
+                      className="prof-usage__bar prof-usage__bar--split"
+                      role="progressbar"
+                      aria-valuenow={projectQuota.used}
+                      aria-valuemin={0}
+                      aria-valuemax={projectQuota.limit}
+                    >
+                      <span
+                        className="prof-usage__fill prof-usage__fill--personal"
+                        style={{
+                          width: `${Math.min(100, Math.round((projectQuota.personal / projectQuota.limit) * 100))}%`,
+                        }}
+                      />
+                      <span
+                        className="prof-usage__fill prof-usage__fill--groups"
+                        style={{
+                          width: `${Math.min(100, Math.round((projectQuota.groups / projectQuota.limit) * 100))}%`,
+                        }}
+                      />
+                    </div>
+                    <dl className="prof-usage__breakdown">
+                      <div className="prof-usage__row">
+                        <dt>
+                          <span className="material-symbols-outlined prof-icon-16">
+                            folder
+                          </span>
+                          Personal projects
+                        </dt>
+                        <dd className="prof-mono">{projectQuota.personal}</dd>
+                      </div>
+                      <div className="prof-usage__row">
+                        <dt>
+                          <span className="material-symbols-outlined prof-icon-16">
+                            groups
+                          </span>
+                          Owned groups
+                        </dt>
+                        <dd className="prof-mono">{projectQuota.groups}</dd>
+                      </div>
+                      <div className="prof-usage__row">
+                        <dt>
+                          <span className="material-symbols-outlined prof-icon-16">
+                            event_available
+                          </span>
+                          Remaining
+                        </dt>
+                        <dd className="prof-mono">{projectQuota.remaining}</dd>
+                      </div>
+                    </dl>
+                    {projectQuota.remaining === 0 && (
+                      <p className="prof-usage__warn">
+                        <span className="material-symbols-outlined prof-icon-16">
+                          warning
+                        </span>
+                        You have used all your projects. Archive one to free a
+                        slot, or upgrade your plan.
+                      </p>
+                    )}
+                  </div>
+                )}
 
-              <div className="prof-plan">
-                <div className="prof-plan__badge">
-                  <span className="material-symbols-outlined prof-icon-20">
+                {/* ============ AI Calls ============ */}
+                {aiCallQuota && (
+                  <div className="prof-usage">
+                    <div className="prof-usage__head">
+                      <span className="prof-scheduled__label">AI calls</span>
+                      <span className="prof-mono prof-usage__count">
+                        {aiCallQuota.limit == null
+                          ? `${aiCallQuota.used} / ∞`
+                          : `${aiCallQuota.used} / ${aiCallQuota.limit}`}
+                      </span>
+                    </div>
+                    {aiCallQuota.limit != null && (
+                      <div
+                        className="prof-usage__bar"
+                        role="progressbar"
+                        aria-valuenow={aiCallQuota.used}
+                        aria-valuemin={0}
+                        aria-valuemax={aiCallQuota.limit}
+                      >
+                        <span
+                          className="prof-usage__fill"
+                          style={{ width: `${aiCallQuota.percent}%` }}
+                        />
+                      </div>
+                    )}
+                    <dl className="prof-usage__breakdown">
+                      <div className="prof-usage__row">
+                        <dt>
+                          <span className="material-symbols-outlined prof-icon-16">
+                            auto_awesome
+                          </span>
+                          Used this period
+                        </dt>
+                        <dd className="prof-mono">
+                          {aiCallQuota.limit == null
+                            ? `${aiCallQuota.used} calls · unlimited`
+                            : `${Math.max(0, aiCallQuota.limit - aiCallQuota.used)} remaining`}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                {/* ============ Storage ============ */}
+                {storageQuota && (
+                  <div className="prof-usage">
+                    <div className="prof-usage__head">
+                      <span className="prof-scheduled__label">Storage</span>
+                      <span className="prof-mono prof-usage__count">
+                        {storageQuota.limit == null
+                          ? `${storageQuota.usedMb} MB / ∞`
+                          : `${storageQuota.usedMb} / ${storageQuota.limit} MB`}
+                      </span>
+                    </div>
+                    {storageQuota.limit != null && (
+                      <div
+                        className="prof-usage__bar"
+                        role="progressbar"
+                        aria-valuenow={storageQuota.usedMb}
+                        aria-valuemin={0}
+                        aria-valuemax={storageQuota.limit}
+                      >
+                        <span
+                          className="prof-usage__fill"
+                          style={{ width: `${storageQuota.percent}%` }}
+                        />
+                      </div>
+                    )}
+                    <dl className="prof-usage__breakdown">
+                      <div className="prof-usage__row">
+                        <dt>
+                          <span className="material-symbols-outlined prof-icon-16">
+                            storage
+                          </span>
+                          Used
+                        </dt>
+                        <dd className="prof-mono">
+                          {storageQuota.limit == null
+                            ? `${storageQuota.usedMb} MB · unlimited`
+                            : `${Math.max(0, storageQuota.limit - storageQuota.usedMb)} MB remaining`}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
+                {/* Gói đang chờ (Scheduled) — khi mua gói mới trong khi gói cũ còn hạn */}
+                {scheduled.length > 0 && (
+                  <div className="prof-scheduled">
+                    <span className="prof-scheduled__label">
+                      Plan waiting for activation
+                    </span>
+                    {scheduled.map((s) => (
+                      <div key={s.id} className="prof-scheduled__item">
+                        <span className="material-symbols-outlined prof-icon-16">
+                          event_repeat
+                        </span>
+                        <span className="prof-scheduled__name">
+                          {planNames[s.planId] ?? "Upcoming plan"}
+                        </span>
+                        <span className="prof-mono prof-scheduled__date">
+                          {s.endAt ? fmtDate(s.endAt) : "—"}
+                        </span>
+                      </div>
+                    ))}
+                    <p className="prof-scheduled__hint">
+                      The new plan starts automatically after the current one
+                      expires — no paid day is lost.
+                    </p>
+                  </div>
+                )}
+
+                <Link
+                  to="/pricing"
+                  className={`prof-btn prof-btn--primary${
+                    isFreePlan ? " prof-btn--full" : ""
+                  }`}
+                >
+                  <span className="material-symbols-outlined prof-icon-18">
                     {isFreePlan ? "bolt" : "workspace_premium"}
                   </span>
-                </div>
-                <div className="prof-plan__body">
-                  <h3 className="prof-card__title">
-                    {currentPlanTitle}
-                  </h3>
-                  <p className="prof-card__hint">
-                    {isFreePlan
-                      ? "Upgrade to unlock deeper planning and unlimited AI blocks."
-                      : `Your workspace runs on the ${currentPlanTitle} plan.`}
-                  </p>
-                </div>
-              </div>
-
-              {me?.currentSubscription && (
-                <dl className="prof-fields prof-fields--2">
-                  <div className="prof-field">
-                    <dt>Plan</dt>
-                    <dd className="prof-plan-chip">
-                      <span className="material-symbols-outlined prof-icon-16">
-                        {isFreePlan ? "bolt" : "workspace_premium"}
-                      </span>
-                      <span>{currentPlanTitle}</span>
-                    </dd>
-                  </div>
-                  <div className="prof-field">
-                    <dt>Renews on</dt>
-                    <dd className="prof-mono">{fmtDate(planEndAt)}</dd>
-                  </div>
-                </dl>
-              )}
-
-              {/* ============ Hạn mức project / nhóm (GET /api/me/usage) ============ */}
-              {projectQuota && (
-                <div className="prof-usage">
-                  <div className="prof-usage__head">
-                    <span className="prof-scheduled__label">
-                      Projects & groups
-                    </span>
-                    <span className="prof-mono prof-usage__count">
-                      {projectQuota.used} / {projectQuota.limit}
-                    </span>
-                  </div>
-                  <div
-                    className="prof-usage__bar prof-usage__bar--split"
-                    role="progressbar"
-                    aria-valuenow={projectQuota.used}
-                    aria-valuemin={0}
-                    aria-valuemax={projectQuota.limit}
-                  >
-                    <span
-                      className="prof-usage__fill prof-usage__fill--personal"
-                      style={{
-                        width: `${Math.min(100, Math.round((projectQuota.personal / projectQuota.limit) * 100))}%`,
-                      }}
-                    />
-                    <span
-                      className="prof-usage__fill prof-usage__fill--groups"
-                      style={{
-                        width: `${Math.min(100, Math.round((projectQuota.groups / projectQuota.limit) * 100))}%`,
-                      }}
-                    />
-                  </div>
-                  <dl className="prof-usage__breakdown">
-                    <div className="prof-usage__row">
-                      <dt>
-                        <span className="material-symbols-outlined prof-icon-16">
-                          folder
-                        </span>
-                        Personal projects
-                      </dt>
-                      <dd className="prof-mono">{projectQuota.personal}</dd>
-                    </div>
-                    <div className="prof-usage__row">
-                      <dt>
-                        <span className="material-symbols-outlined prof-icon-16">
-                          groups
-                        </span>
-                        Owned groups
-                      </dt>
-                      <dd className="prof-mono">{projectQuota.groups}</dd>
-                    </div>
-                    <div className="prof-usage__row">
-                      <dt>
-                        <span className="material-symbols-outlined prof-icon-16">
-                          event_available
-                        </span>
-                        Remaining
-                      </dt>
-                      <dd className="prof-mono">{projectQuota.remaining}</dd>
-                    </div>
-                  </dl>
-                  {projectQuota.remaining === 0 && (
-                    <p className="prof-usage__warn">
-                      <span className="material-symbols-outlined prof-icon-16">
-                        warning
-                      </span>
-                      You have used all your projects. Archive one to free a
-                      slot, or upgrade your plan.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* ============ AI Calls ============ */}
-              {aiCallQuota && (
-                <div className="prof-usage">
-                  <div className="prof-usage__head">
-                    <span className="prof-scheduled__label">AI calls</span>
-                    <span className="prof-mono prof-usage__count">
-                      {aiCallQuota.limit == null
-                        ? `${aiCallQuota.used} / ∞`
-                        : `${aiCallQuota.used} / ${aiCallQuota.limit}`}
-                    </span>
-                  </div>
-                  {aiCallQuota.limit != null && (
-                    <div
-                      className="prof-usage__bar"
-                      role="progressbar"
-                      aria-valuenow={aiCallQuota.used}
-                      aria-valuemin={0}
-                      aria-valuemax={aiCallQuota.limit}
-                    >
-                      <span
-                        className="prof-usage__fill"
-                        style={{ width: `${aiCallQuota.percent}%` }}
-                      />
-                    </div>
-                  )}
-                  <dl className="prof-usage__breakdown">
-                    <div className="prof-usage__row">
-                      <dt>
-                        <span className="material-symbols-outlined prof-icon-16">
-                          auto_awesome
-                        </span>
-                        Used this period
-                      </dt>
-                      <dd className="prof-mono">
-                        {aiCallQuota.limit == null
-                          ? `${aiCallQuota.used} calls · unlimited`
-                          : `${Math.max(0, aiCallQuota.limit - aiCallQuota.used)} remaining`}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
-
-              {/* ============ Storage ============ */}
-              {storageQuota && (
-                <div className="prof-usage">
-                  <div className="prof-usage__head">
-                    <span className="prof-scheduled__label">Storage</span>
-                    <span className="prof-mono prof-usage__count">
-                      {storageQuota.limit == null
-                        ? `${storageQuota.usedMb} MB / ∞`
-                        : `${storageQuota.usedMb} / ${storageQuota.limit} MB`}
-                    </span>
-                  </div>
-                  {storageQuota.limit != null && (
-                    <div
-                      className="prof-usage__bar"
-                      role="progressbar"
-                      aria-valuenow={storageQuota.usedMb}
-                      aria-valuemin={0}
-                      aria-valuemax={storageQuota.limit}
-                    >
-                      <span
-                        className="prof-usage__fill"
-                        style={{ width: `${storageQuota.percent}%` }}
-                      />
-                    </div>
-                  )}
-                  <dl className="prof-usage__breakdown">
-                    <div className="prof-usage__row">
-                      <dt>
-                        <span className="material-symbols-outlined prof-icon-16">
-                          storage
-                        </span>
-                        Used
-                      </dt>
-                      <dd className="prof-mono">
-                        {storageQuota.limit == null
-                          ? `${storageQuota.usedMb} MB · unlimited`
-                          : `${Math.max(0, storageQuota.limit - storageQuota.usedMb)} MB remaining`}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
-
-              {/* Gói đang chờ (Scheduled) — khi mua gói mới trong khi gói cũ còn hạn */}
-              {scheduled.length > 0 && (
-                <div className="prof-scheduled">
-                  <span className="prof-scheduled__label">
-                    Plan waiting for activation
-                  </span>
-                  {scheduled.map((s) => (
-                    <div key={s.id} className="prof-scheduled__item">
-                      <span className="material-symbols-outlined prof-icon-16">
-                        event_repeat
-                      </span>
-                      <span className="prof-scheduled__name">
-                        {planNames[s.planId] ?? "Upcoming plan"}
-                      </span>
-                      <span className="prof-mono prof-scheduled__date">
-                        {s.endAt ? fmtDate(s.endAt) : "—"}
-                      </span>
-                    </div>
-                  ))}
-                  <p className="prof-scheduled__hint">
-                    The new plan starts automatically after the current one
-                    expires — no paid day is lost.
-                  </p>
-                </div>
-              )}
-
-              <Link
-                to="/pricing"
-                className={`prof-btn prof-btn--primary${
-                  isFreePlan ? " prof-btn--full" : ""
-                }`}
-              >
-                <span className="material-symbols-outlined prof-icon-18">
-                  {isFreePlan ? "bolt" : "workspace_premium"}
-                </span>
-                {isFreePlan ? "Upgrade plan" : "Manage plan"}
-              </Link>
-
-              {/* Hoá đơn gần nhất */}
-              {invoices.length > 0 && (
-                <div className="prof-invoices">
-                  <span className="prof-scheduled__label">Recent invoices</span>
-                  {invoices.slice(0, 3).map((inv) => (
-                    <div key={inv.id} className="prof-invoice">
-                      <span className="prof-mono prof-invoice__no">
-                        {inv.invoiceNumber ?? "—"}
-                      </span>
-                      <span className="prof-invoice__plan">
-                        {inv.planName ?? "—"}
-                      </span>
-                      <span className="prof-mono prof-invoice__amount">
-                        {inv.amount.toLocaleString("vi-VN")}đ
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-
-            {/* ============ Integrations ============ */}
-            <article
-              className={`prof-card prof-card--gcal prof-anim${mounted ? " is-in" : ""}`}
-              style={cardDelay(3)}
-            >
-              <div className="prof-card__head">
-                <span className="prof-card__eyebrow">Integrations</span>
-                <span className="material-symbols-outlined prof-card__icon">
-                  hub
-                </span>
-              </div>
-              <h3 className="prof-card__title">Google Calendar</h3>
-
-              <div className="prof-integration">
-                <span
-                  className="prof-integration__dot"
-                  data-tone={gcal.tone}
-                  aria-hidden="true"
-                />
-                <span className="prof-integration__label">{gcal.label}</span>
-                <Link to="/schedule" className="prof-link">
-                  Manage
-                  <span className="material-symbols-outlined prof-icon-14">
-                    arrow_forward
-                  </span>
+                  {isFreePlan ? "Upgrade plan" : "Manage plan"}
                 </Link>
-              </div>
 
-              <p className="prof-card__hint">
-                Two-way sync mirrors your scheduled blocks into your Google
-                account and pulls external events back.
-              </p>
-            </article>
+                {/* Hoá đơn gần nhất */}
+                {invoices.length > 0 && (
+                  <div className="prof-invoices">
+                    <span className="prof-scheduled__label">
+                      Recent invoices
+                    </span>
+                    {invoices.slice(0, 3).map((inv) => (
+                      <div key={inv.id} className="prof-invoice">
+                        <span className="prof-mono prof-invoice__no">
+                          {inv.invoiceNumber ?? "—"}
+                        </span>
+                        <span className="prof-invoice__plan">
+                          {inv.planName ?? "—"}
+                        </span>
+                        <span className="prof-mono prof-invoice__amount">
+                          {inv.amount.toLocaleString("vi-VN")}đ
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            </div>
           </div>
         )}
       </div>

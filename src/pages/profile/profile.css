@@ -208,18 +208,27 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.5rem;
   align-items: start;
-  /* Cột trái: Work rhythm + Integrations dính sát nhau.
-     Cột phải: Subscription (card dài) ôm trọn 2 hàng. */
-  grid-template-areas:
-    "identity identity"
-    "work billing"
-    "gcal billing";
 }
-.prof-card--identity { grid-area: identity; }
-.prof-card--work { grid-area: work; }
-.prof-card--billing { grid-area: billing; }
-.prof-card--gcal { grid-area: gcal; }
+/*
+ * Cột trái: Schedule defaults + Integrations dính sát nhau.
+ * Cột phải: Your subscription (card rất dài) đứng riêng một cột.
+ *
+ * Trước đây dùng `grid-template-areas` với billing span 2 hàng → trình duyệt
+ * chia phần dư chiều cao của card billing cho cả 2 hàng → hàng của
+ * Integrations bị giãn ra, tách Integrations xa khỏi Schedule defaults.
+ * Dùng 2 wrapper độc lập → mỗi cột tự cao theo nội dung riêng.
+ */
+.prof-card--identity {
+  grid-column: 1 / -1;
+}
+.prof-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  min-width: 0;
+}
 @media (max-width: 1023px) {
+  /* 1 cột → bỏ wrapper, các card trở lại là grid item trực tiếp. */
   .prof-grid {
     grid-template-columns: 1fr;
     grid-template-areas:
@@ -228,6 +237,13 @@
       "billing"
       "gcal";
   }
+  .prof-col {
+    display: contents;
+  }
+  .prof-card--identity { grid-area: identity; }
+  .prof-card--work { grid-area: work; }
+  .prof-card--billing { grid-area: billing; }
+  .prof-card--gcal { grid-area: gcal; }
 }
 
 /* ===========================================================

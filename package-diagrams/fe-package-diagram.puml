@@ -1,0 +1,211 @@
+@startuml
+title METANOIA - Frontend Package Diagram (React 19 + Vite + TypeScript)
+
+' ============================================================
+' LAYERS / SUBPACKAGES
+' ============================================================
+
+package "entry" as entry {
+  [main.tsx]
+  [App.tsx]
+}
+
+package "router" as router {
+  [ProtectedRoute.tsx]
+}
+
+package "auth" as auth {
+  [AuthContext.tsx]
+  [useAuth.ts]
+  [useGoogleIdentity.ts]
+  [storage.ts]
+  [post-login-redirect.ts]
+  [types.ts]
+}
+
+package "layouts" as layouts {
+  [SiteLayout.tsx]
+  [AuthLayout.tsx]
+}
+
+package "pages" as pages {
+  package "pages/public" as p_public {
+    [login/Login]
+    [register/Register]
+    [onboarding/Onboarding]
+    [pricing/Pricing]
+    [demo/DemoPage]
+    [payments/PaymentResult]
+  }
+  package "pages/workspace" as p_work {
+    [dashboard/Dashboard]
+    [briefing/Briefing]
+    [projects/Projects]
+    [project-detail/ProjectDetail]
+    [planning/Planning]
+    [milestones/Milestones]
+    [schedule/Schedule]
+    [clients/Clients]
+    [profile/Profile]
+    [notifications/Notifications]
+    [analytics/Analytics]
+    [productive-hours/ProductiveHours]
+    [chat-history/ChatHistory]
+    [documents/*]
+  }
+  package "pages/ai" as p_ai {
+    [copilot/Copilot]
+    [project-ai-chat/ProjectAiChat]
+    [project-chat/ProjectChat]
+    [groups/GroupAiPlannerPage]
+  }
+  package "pages/groups" as p_groups {
+    [groups/Groups]
+    [groups/GroupDetail]
+    [groups/GroupScheduleBoard]
+    [groups/GroupWorkPanel]
+    [groups/MyGroupTasks]
+  }
+  package "pages/import" as p_import {
+    [project-import/ProjectImport]
+    [project-import/ExcelPlanImport]
+  }
+  package "pages/admin" as p_admin {
+    [admin/AdminLayout]
+    [admin/AdminOverview]
+    [admin/AdminUsers]
+    [admin/AdminRevenue]
+    [admin/AdminPlans]
+    [admin/AdminTransactions]
+    [admin/AdminAuditLogs]
+    [admin/AdminGroups]
+    [admin/AdminMaintenance]
+  }
+}
+
+package "components" as components {
+  package "components/shared" as c_shared {
+    [ErrorBoundary]
+    [ConfirmDialog]
+    [Toast / useCenterToast]
+    [GoogleCalendarSyncDialog]
+    [ScheduleProposal]
+    [MilestoneStatusSelect]
+    [DemoModeContext]
+  }
+  package "components/focus" as c_focus {
+    [FocusManager]
+    [FocusTimerBar]
+    [SlotFocusPanel / SlotFocusActions]
+    [FocusDialogs]
+    [OverrunDialog]
+    [NotificationToaster]
+    [notifications-context]
+    [focus-logic / sequence-logic]
+  }
+  package "components/schedule" as c_sched {
+    [DateTimePicker]
+    [EditSlotDialog]
+    [ScheduleConfirmDialog]
+    [AlertDialog]
+    [slot-overlap]
+    [slot-status-rules]
+  }
+  package "components/task-modal" as c_task {
+    [TaskModal]
+    [SubtaskModal]
+  }
+}
+
+package "hooks" as hooks {
+  [useFocusSession]
+  [useNotifications]
+  [useGoogleCalendar]
+  [useStaggeredMount]
+}
+
+package "lib" as lib {
+  package "lib/api" as l_api {
+    [api-client.ts] <<4.5k lines>>
+    [group-api.ts]
+    [group-ai-api.ts]
+    [admin-api.ts]
+    [excel-plan-api.ts]
+  }
+  package "lib/domain" as l_dom {
+    [milestone-status]
+    [date-validation]
+    [minutes-validation]
+    [archived-state]
+  }
+  package "lib/demo" as l_demo {
+    [demo-mode]
+    [demo-data]
+  }
+  [third-party-error-filter]
+}
+
+package "styles" as styles {
+  [index.css (Tailwind 4)]
+  [*.css co-located]
+}
+
+' ============================================================
+' DEPENDENCIES (arrows point to the DEPENDED-ON package)
+' ============================================================
+
+entry --> router : mounts
+entry --> auth : AuthProvider
+entry --> pages : <Routes>
+
+router --> auth : useAuth
+router --> pages : redirect logic
+
+layouts --> components
+layouts --> auth
+
+pages --> lib
+pages --> components
+pages --> hooks
+pages --> auth
+pages --> layouts : via App
+
+components --> lib
+components --> hooks
+components --> auth
+
+hooks --> lib
+hooks --> auth
+
+lib --> styles : none (css imported by components/pages)
+
+auth --> lib : api-client (loginWithGoogle, getMe)
+auth --> styles
+
+note right of lib
+  <b>lib/api/api-client.ts</b>
+  * tự gắn Bearer token
+  * auto-refresh access token
+  * ApiResult<T> = {ok:true,data} | {ok:false,error}
+  * gọi 2 backend:
+    - VITE_API_URL (BE chính)
+    - VITE_AI_API_URL (AI service)
+end note
+
+note right of auth
+  <b>Google Identity Services</b>
+  + localStorage session
+  + flag onboardingCompleted
+  (BE là nguồn sự thật)
+end note
+
+note bottom of pages
+  <b>Route guard</b>
+  /pricing - public
+  /login, /register - RedirectIfAuthenticated
+  /onboarding - fullscreen, riêng layout
+  các trang còn lại - ProtectedRoute + SiteLayout
+  /admin/* - AdminRoute (role=Admin)
+end note
+
+@enduml

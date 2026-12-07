@@ -854,10 +854,10 @@ button.fc-bar__task:hover {
 }
 
 /*
- * Bị chặn bởi luật "làm trước - làm sau" (chỉ ở FE — xem `sequence-logic.ts`).
+ * Bị chặn vì đang có PHIÊN LÀM VIỆC KHÁC chạy (BE trả 409 nếu gọi Start).
  *
  * Nút vẫn hiện để user thấy có việc, nhưng disable + icon ổ khoá. Tooltip
- * (title) giải thích: phải làm việc sớm hơn trước.
+ * (title) giải thích: cần dừng phiên đang chạy trước.
  */
 .fc-slot-btn--blocked {
   opacity: 0.5;
@@ -915,26 +915,22 @@ button.fc-bar__task:hover {
   border-left: 1px solid currentColor;
 }
 
-.fc-slot-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 11px;
-  border-radius: var(--fc-r-sm);
-  border: 1px solid var(--fc-line);
-  background: var(--fc-low);
-  color: var(--fc-text-3);
-  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  font-size: 12px;
-  line-height: 16px;
-  font-weight: 550;
-}
-.fc-slot-note span.material-symbols-outlined {
-  font-size: 15px;
-}
-.fc-slot-note--compact {
-  padding: 5px 9px;
-  font-size: 11px;
+/*
+ * Cảnh báo lệch giờ so với lịch (bắt đầu sớm / muộn) — tone hổ phách.
+ *
+ * ⚠️ CHỈ để THÔNG TIN — không chặn Start. Việc xếp lịch sau vẫn làm
+ * được; chỉ ghi rõ độ lệch để user biết mình đang chệch lịch.
+ */
+.fc-slot-btn__timing {
+  font-family: var(--fc-mono);
+  font-size: 10px;
+  line-height: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--fc-warn);
+  padding-left: 6px;
+  margin-left: 2px;
+  border-left: 1px solid currentColor;
 }
 
 /* ===========================================================

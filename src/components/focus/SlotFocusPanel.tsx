@@ -6,7 +6,6 @@ import {
   sessionStateLabel,
   sessionStateTone,
 } from "./focus-logic";
-import { useFocusActions } from "./focus-context";
 import { SlotFocusActions } from "./SlotFocusActions";
 import "./focus.css";
 
@@ -41,11 +40,10 @@ export interface SlotFocusPanelProps {
    */
   showActions?: boolean;
   /**
-   * Lý do bị chặn theo luật "làm trước - làm sau" (tiếng Anh).
-   *
-   * Khi có giá trị → nút Start hiện nhưng bị disable + tooltip giải thích.
+   * Giờ bắt đầu của slot (ISO 8601 hoặc `Date`) — dùng để tính cảnh báo
+   * lệch giờ (sớm/muộn) trên nút Start.
    */
-  blockedReason?: string | null;
+  startTime?: string | Date | null;
 }
 
 export function SlotFocusPanel({
@@ -57,9 +55,8 @@ export function SlotFocusPanel({
   onChanged,
   taskTitle,
   showActions = true,
-  blockedReason,
+  startTime,
 }: SlotFocusPanelProps) {
-  const { currentSlotId, hasActiveSession } = useFocusActions();
   const [summary, setSummary] = useState<FocusTimeSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -82,8 +79,6 @@ export function SlotFocusPanel({
 
   const sessions = summary?.sessions ?? [];
   const hasData = !!summary && summary.sessionCount > 0;
-  /** Slot này không phải slot đang chạy mà vẫn có phiên khác → chặn Start. */
-  const blockedByOtherSession = hasActiveSession && currentSlotId !== slotId;
 
   return (
     <section className="fc-panel">
@@ -99,8 +94,7 @@ export function SlotFocusPanel({
           subTaskId={subTaskId}
           status={status}
           plannedMinutes={plannedMinutes}
-          blockedByOtherSession={blockedByOtherSession}
-          blockedReason={blockedReason}
+          startTime={startTime}
           onChanged={onChanged}
           taskTitle={taskTitle}
         />

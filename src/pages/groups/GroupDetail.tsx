@@ -12,7 +12,7 @@ import { useCenterToast } from "../../components/useCenterToast";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useAuth } from "../../auth/useAuth";
 import { useNotificationsContext } from "../../components/focus/notifications-context-state";
-import { signalAffectsSchedule } from "../../hooks/useNotifications";
+import { signalAffectsMembers, signalAffectsSchedule } from "../../hooks/useNotifications";
 import type { ApiErr } from "../../lib/api-client";
 import {
   deleteScheduleSlot,
@@ -690,6 +690,29 @@ export function GroupDetailPage() {
   }, [loadAll]);
 
   /**
+   * Nạp lại **chỉ** danh sách thành viên — không bật spinner toàn trang.
+   *
+   * Dùng cho:
+   *  - nút "Refresh" ở tab Members;
+   *  - gọi lại sau khi gửi lời mời (người được mời có thể đã vào nhóm);
+   *  - hậu kiểm khi có tín hiệu realtime liên quan thành viên.
+   *
+   * Bỏ qua lỗi mạng: giữ danh sách cũ thay vì xoá sạch.
+   */
+  const reloadMembers = useCallback(async () => {
+    if (!groupId) return;
+    const res = await listGroupMembers(groupId);
+    if (!res.ok) return;
+    setMembers(res.data ?? []);
+    // Số thành viên trên header cũng phải khớp.
+    setGroup((prev) =>
+      prev && prev.memberCount !== (res.data ?? []).length
+        ? { ...prev, memberCount: (res.data ?? []).length }
+        : prev,
+    );
+  }, [groupId]);
+
+  /**
    * Mục 10 (BE cập nhật): việc được giao lại / người làm rời nhóm → slot chưa
    * bắt đầu bị huỷ + server phát `GroupStatusChanged`.
    *
@@ -703,6 +726,65 @@ export function GroupDetailPage() {
       void loadAll();
     });
   }, [notif, loadAll]);
+
+  /**
+   * Realtime: thành viên mới vào nhóm (lời mời được chấp nhận) → làm mới
+   * danh sách thành viên.
+   *
+   * ⚠️ BE **chưa** phát thông báo riêng cho "đã vào nhóm" (spec mục 6 chỉ
+   * liệt kê `GroupInvited` / `GroupAssigned` / `GroupStatusChanged` /
+   * `GroupMention` / `GroupChangeRequested` / `GroupChangeDecided`), nên
+   * Leader đang mở trang sẽ **không** nhận tín hiệu nào khi người được mời
+   * bấm Accept. Vì vậy ta bổ sung thêm polling nhẹ (mục dưới) để danh sách
+   * tự cập nhật.
+   */
+  useEffect(() => {
+    return notif.onSignal((signal) => {
+      if (!signalAffectsMembers(signal)) return;
+      void reloadMembers();
+    });
+  }, [notif, reloadMembers]);
+
+  /**
+   * Polling nhẹ danh sách thành viên — đồng bộ với việc người được mời
+   * accept lời mời (BE chưa có thông báo realtime cho sự kiện này).
+   *
+   * - 10s/lần — đủ nhanh để thấy thành viên mới, không quá tải server.
+   * - Dừng khi tab trình duyệt bị ẩn.
+   * - Chạy ở mọi tab để badge "N members" trên header luôn khớp.
+   */
+  useEffect(() => {
+    let cancelled = false;
+
+    const tick = async () => {
+      if (document.visibilityState !== "visible") return;
+      const res = await listGroupMembers(groupId);
+      if (cancelled || !res.ok) return;
+      setMembers(res.data ?? []);
+      setGroup((prev) =>
+        prev && prev.memberCount !== (res.data ?? []).length
+          ? { ...prev, memberCount: (res.data ?? []).length }
+          : prev,
+      );
+    };
+
+    const timer = window.setInterval(() => void tick(), 10_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [groupId]);
+
+  /** Nút "Refresh" ở tab Members — nạp lại danh sách ngay. */
+  const handleRefreshMembers = useCallback(async () => {
+    await reloadMembers();
+    toast.info("Members refreshed");
+  }, [reloadMembers, toast]);
 
   const leader = isLeader(group);
   const canManage = canManageTasks(group);
@@ -1930,6 +2012,21 @@ export function GroupDetailPage() {
         {/* ================= Header ================= */}
         <header className="gdt-header">
           <div className="gdt-header-text">
+            {/*
+              * Nút quay lại danh sách nhóm — để user thoát khỏi trang chi tiết
+              * nhanh chóng (breadcrumb chỉ là chữ bấm được, không phải nút).
+              */}
+            <Link
+              to="/groups"
+              className="gdt-back-btn"
+              aria-label="Back to groups"
+              title="Back to groups"
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                arrow_back
+              </span>
+              <span className="gdt-back-btn__label">Back to groups</span>
+            </Link>
             <div className="gdt-breadcrumb">
               <Link to="/groups" className="gdt-breadcrumb-link">
                 Groups
@@ -3044,6 +3141,22 @@ export function GroupDetailPage() {
                 <span className="gdt-toolbar-count">
                   {members.length} members
                 </span>
+                {/*
+                  * Nạp lại danh sách — cần khi người được mời vừa accept
+                  * (BE chưa phát realtime cho sự kiện "vào nhóm").
+                  */}
+                <button
+                  type="button"
+                  className="gdt-btn gdt-btn--ghost gdt-btn--sm"
+                  onClick={() => void handleRefreshMembers()}
+                  title="Refresh the member list"
+                  aria-label="Refresh members"
+                >
+                  <span className="material-symbols-outlined gdt-btn-icon">
+                    refresh
+                  </span>
+                  <span>Refresh</span>
+                </button>
                 {/*
                   * Mời thành viên — mở modal ngay tại trang chi tiết nhóm,
                   * không cần quay lại `/groups`. Chỉ Leader mời được (BE
@@ -4474,7 +4587,7 @@ export function GroupDetailPage() {
               "The invitee will see this invitation in their inbox.",
             );
             // Nạp lại danh sách thành viên (có thể đã có người mới).
-            void loadAll();
+            void reloadMembers();
           }}
           onError={(err) => showApiError(err, "send this invitation")}
         />

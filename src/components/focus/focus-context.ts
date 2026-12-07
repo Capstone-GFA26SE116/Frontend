@@ -44,8 +44,9 @@ export interface FocusActions {
   /**
    * `scheduleSlotId` của phiên đang chạy (null nếu không có phiên).
    *
-   * Trang lịch dùng để biết slot nào đang chạy, và chặn nút Start của các
-   * slot khác (BE sẽ trả 409 nếu đã có phiên).
+   * Trang lịch dùng để biết slot nào đang chạy (hiện nút Stop thay vì
+   * Start) và để disable nút Start của các slot khác (BE sẽ trả 409 nếu
+   * đã có phiên).
    */
   currentSlotId: string | null;
   /** true khi đang có phiên làm việc chạy. */

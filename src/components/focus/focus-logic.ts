@@ -179,6 +179,49 @@ export function slotPhaseLabel(phase: FocusSlotPhase): string {
 /* ---------- Trạng thái task / subtask ---------- */
 
 /**
+ * Độ lệch giờ khi bấm Start so với lịch.
+ *
+ * - `early` : bắt đầu SỚM hơn giờ slot (BE tự cảnh báo nếu sớm > 2h).
+ * - `late`  : bắt đầu MUỘN hơn giờ slot (slot đã qua giờ mà chưa làm).
+ * - `null`  : đúng giờ, hoặc không biết giờ bắt đầu.
+ */
+export type StartTiming = { kind: "early" | "late"; minutes: number } | null;
+
+/**
+ * Tính độ lệch (phút) giữa `now` và giờ bắt đầu của slot.
+ *
+ * ⚠️ CHỈ để hiển thị cảnh báo — KHÔNG chặn Start. Việc lịch sau vẫn
+ * Start được bình thường.
+ *
+ * @param startTime Giờ bắt đầu slot (ISO 8601 hoặc `Date`).
+ * @param now       Thời điểm hiện tại (mặc định `new Date()`).
+ */
+export function startTiming(
+  startTime: string | Date | null | undefined,
+  now: Date = new Date(),
+): StartTiming {
+  if (!startTime) return null;
+  const d = startTime instanceof Date ? startTime : new Date(startTime);
+  if (Number.isNaN(d.getTime())) return null;
+  const diffMin = Math.round((now.getTime() - d.getTime()) / 60_000);
+  if (diffMin > 0) return { kind: "late", minutes: diffMin };
+  if (diffMin < 0) return { kind: "early", minutes: Math.abs(diffMin) };
+  return null;
+}
+
+/**
+ * Nhãn tiếng Anh cho cảnh báo lệch giờ (hiển thị trên nút Start).
+ *
+ * - `late`  → "Late by 45m"
+ * - `early` → "Early by 30m"
+ */
+export function startTimingLabel(timing: StartTiming): string {
+  if (!timing) return "";
+  if (timing.kind === "late") return `Late by ${timing.minutes}m`;
+  return `Early by ${timing.minutes}m`;
+}
+
+/**
  * Trạng thái task mà BE chấp nhận.
  *
  * ⚠️ BE trả `status` là **string tự do** (không có enum trong swagger), nên

@@ -77,6 +77,50 @@
   flex: 1;
 }
 
+/* ===========================================================
+ * Nút quay lại — đặt TRÊN breadcrumb trong header.
+ * =========================================================== */
+
+.gdt-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* Nút nhỏ, nằm sát mép trái header. */
+  margin-bottom: 12px;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid var(--hairline, #3d3a39);
+  border-radius: 6px;
+  background: var(--canvas, #101010);
+  color: var(--mute, #8b949e);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    color 160ms ease,
+    background 160ms ease;
+}
+.gdt-back-btn:hover {
+  border-color: var(--primary, #00d992);
+  color: var(--primary, #00d992);
+  background: rgba(0, 217, 146, 0.06);
+}
+.gdt-back-btn .material-symbols-outlined {
+  font-size: 17px;
+}
+
+/* Trên màn hình hẹp → chỉ còn mũi tên, ẩn chữ. */
+@media (max-width: 560px) {
+  .gdt-back-btn__label {
+    display: none;
+  }
+  .gdt-back-btn {
+    padding: 6px 8px;
+  }
+}
+
 .gdt-breadcrumb {
   display: flex;
   align-items: center;

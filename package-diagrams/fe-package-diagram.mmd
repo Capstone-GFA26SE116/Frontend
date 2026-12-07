@@ -1,0 +1,240 @@
+%%{init: {"theme": "base", "look": "classic", "themeVariables": {"primaryColor": "#ffffff", "primaryTextColor": "#000000", "primaryBorderColor": "#000000", "primaryTextColorBold": "#000000", "secondaryColor": "#ffffff", "tertiaryColor": "#ffffff", "lineColor": "#000000", "textColor": "#000000", "clusterBkg": "#ffffff", "clusterBorder": "#000000", "edgeLabelBackground": "#ffffff", "fontFamily": "Arial, Helvetica, sans-serif", "fontSize": "13px"}} }%%
+classDiagram
+direction TB
+
+namespace Application["Application"] {
+  class Bootstrap["Application Bootstrap"] {
+    <<package>>
+  }
+  class RouteTable["Route Table"] {
+    <<package>>
+  }
+  class RouteGuards["Route Guards"] {
+    <<package>>
+  }
+  class ErrorBoundary["Error Boundary"] {
+    <<package>>
+  }
+}
+
+namespace Layouts["Layouts"] {
+  class SiteLayout["Site Layout"] {
+    <<package>>
+  }
+  class AuthLayout["Authentication Layout"] {
+    <<package>>
+  }
+}
+
+namespace StateManagement["State Management"] {
+  class AuthState["Authentication State"] {
+    <<package>>
+  }
+  class NotificationState["Notification State"] {
+    <<package>>
+  }
+}
+
+namespace Features["Features"] {
+  class PublicPages["Public Pages"] {
+    <<package>>
+  }
+  class DemoPage["Demo Page"] {
+    <<package>>
+  }
+  class AuthPages["Authentication Pages"] {
+    <<package>>
+  }
+  class WorkspacePages["Workspace Pages"] {
+    <<package>>
+  }
+  class ProjectPages["Project Pages"] {
+    <<package>>
+  }
+  class AiChatPages["AI Chat Pages"] {
+    <<package>>
+  }
+  class GroupPages["Group Pages"] {
+    <<package>>
+  }
+  class DocumentPages["Document Pages"] {
+    <<package>>
+  }
+  class ImportPages["Import Pages"] {
+    <<package>>
+  }
+  class AdminPages["Admin Pages"] {
+    <<package>>
+  }
+}
+
+namespace SharedComponents["Shared Components"] {
+  class CommonUI["Common UI"] {
+    <<package>>
+  }
+  class Dialogs["Dialogs"] {
+    <<package>>
+  }
+  class CalendarUI["Calendar UI"] {
+    <<package>>
+  }
+  class FocusUI["Focus Session UI"] {
+    <<package>>
+  }
+  class ScheduleUI["Schedule UI"] {
+    <<package>>
+  }
+  class TaskModalUI["Task Modal UI"] {
+    <<package>>
+  }
+  class Toaster["Notification Toaster"] {
+    <<package>>
+  }
+}
+
+namespace Hooks["Hooks"] {
+  class FocusHook["Focus Session Hook"] {
+    <<package>>
+  }
+  class NotificationHook["Notification Hook"] {
+    <<package>>
+  }
+  class CalendarHook["Calendar Hook"] {
+    <<package>>
+  }
+}
+
+namespace Services["Services"] {
+  class ApiClient["API Client"] {
+    <<package>>
+  }
+  class GroupService["Group Service"] {
+    <<package>>
+  }
+  class GroupAiService["Group AI Service"] {
+    <<package>>
+  }
+  class AdminService["Admin Service"] {
+    <<package>>
+  }
+  class ExcelService["Excel Plan Service"] {
+    <<package>>
+  }
+}
+
+namespace Utilities["Utilities"] {
+  class Validation["Validation"] {
+    <<package>>
+  }
+  class StatusRules["Status Rules"] {
+    <<package>>
+  }
+  class DateUtils["Date Utilities"] {
+    <<package>>
+  }
+  class DemoData["Demo Data"] {
+    <<package>>
+  }
+  class ErrorFilter["Error Filter"] {
+    <<package>>
+  }
+}
+
+namespace Styles["Styles"] {
+  class GlobalStyles["Global Styles"] {
+    <<package>>
+  }
+  class ComponentStyles["Component Styles"] {
+    <<package>>
+  }
+}
+
+Bootstrap ..> RouteTable
+Bootstrap ..> RouteGuards
+Bootstrap ..> ErrorBoundary
+Bootstrap ..> AuthState
+
+RouteTable ..> RouteGuards
+RouteTable ..> SiteLayout
+RouteTable ..> AuthLayout
+RouteTable ..> NotificationState
+RouteTable ..> PublicPages
+RouteTable ..> DemoPage
+RouteTable ..> AuthPages
+RouteTable ..> WorkspacePages
+RouteTable ..> ProjectPages
+RouteTable ..> AiChatPages
+RouteTable ..> GroupPages
+RouteTable ..> DocumentPages
+RouteTable ..> ImportPages
+RouteTable ..> AdminPages
+
+RouteGuards ..> AuthState
+
+SiteLayout ..> CommonUI
+SiteLayout ..> AuthState
+AuthLayout ..> CommonUI
+
+PublicPages ..> CommonUI
+PublicPages ..> AuthState
+DemoPage ..> CommonUI
+DemoPage ..> DemoData
+AuthPages ..> CommonUI
+AuthPages ..> AuthState
+
+WorkspacePages ..> CommonUI
+WorkspacePages ..> AuthState
+WorkspacePages ..> FocusHook
+WorkspacePages ..> CalendarHook
+
+ProjectPages ..> CommonUI
+ProjectPages ..> ScheduleUI
+ProjectPages ..> TaskModalUI
+
+AiChatPages ..> CommonUI
+AiChatPages ..> GroupAiService
+
+GroupPages ..> CommonUI
+GroupPages ..> FocusUI
+GroupPages ..> GroupService
+GroupPages ..> FocusHook
+
+DocumentPages ..> CommonUI
+ImportPages ..> CommonUI
+ImportPages ..> ExcelService
+AdminPages ..> CommonUI
+AdminPages ..> AdminService
+
+CommonUI ..> Dialogs
+CommonUI ..> CalendarUI
+CommonUI ..> Validation
+CommonUI ..> ComponentStyles
+
+Dialogs ..> Validation
+CalendarUI ..> CalendarHook
+FocusUI ..> FocusHook
+FocusUI ..> NotificationState
+FocusUI ..> StatusRules
+ScheduleUI ..> StatusRules
+ScheduleUI ..> ApiClient
+TaskModalUI ..> ApiClient
+Toaster ..> NotificationState
+
+FocusHook ..> ApiClient
+NotificationHook ..> NotificationState
+NotificationHook ..> ApiClient
+CalendarHook ..> ApiClient
+
+AuthState ..> ApiClient
+NotificationState ..> NotificationHook
+NotificationState ..> AuthState
+
+GroupService ..> ApiClient
+GroupAiService ..> ApiClient
+AdminService ..> ApiClient
+ExcelService ..> ApiClient
+
+StatusRules ..> Validation
+DateUtils ..> Validation
+ErrorFilter ..> Validation
+ComponentStyles ..> GlobalStyles

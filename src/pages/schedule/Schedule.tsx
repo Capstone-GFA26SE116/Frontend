@@ -11,14 +11,7 @@ import { GoogleCalendarSyncDialog } from "../../components/GoogleCalendarSyncDia
 import { SlotFocusPanel } from "../../components/focus/SlotFocusPanel";
 import { SlotFocusActions } from "../../components/focus/SlotFocusActions";
 import { useFocusActions } from "../../components/focus/focus-context";
-import {
-  blockedTooltip,
-  computeSequenceGate,
-  isItemAllowed,
-  type SequencedItem,
-  type SequenceGate,
-} from "../../components/focus/sequence-logic";
-import { isClosedStatus, toSlotPhase } from "../../components/focus/focus-logic";
+import { toSlotPhase } from "../../components/focus/focus-logic";
 import {
   slotStatusOf,
   slotStatusOfChild,
@@ -1945,203 +1938,11 @@ export function SchedulePage() {
    * Event đã áp bộ lọc trạng thái slot.
    *
    * ⚠️ CHỈ ảnh hưởng phần hiển thị trên lịch (week / month).
-   * Luật "làm trước - làm sau", KPI và các luồng khác vẫn dùng `events`
-   * gốc để không đổi logic.
+   * KPI và các luồng khác vẫn dùng `events` gốc để không đổi logic.
    */
   const visibleEvents = useMemo(
     () => filterEventsBySlotStatus(events, slotStatusFilter),
     [events, slotStatusFilter],
-  );
-
-  /* ===========================================================
-   * Luật "làm trước - làm sau"
-   * ===========================================================
-   *
-   * Trên lịch có nhiều việc cùng có thể bấm Start, nhưng người dùng nên
-   * làm theo đúng thứ tự thời gian: cái nào có lịch sớm hơn thì làm
-   * trước, cái nào có lịch sau thì chưa được làm.
-   *
-   * ⚠️ Luật này CHỈ Ở FE. BE chưa có luật thứ tự — BE chỉ chặn "1 người
-   * 1 phiên" (409 FOCUS_SESSION_CONFLICT). Xem `sequence-logic.ts`.
-   *
-   * Ta gom các "việc" (task không có subtask + từng subtask) thành 1 danh
-   * sách có giờ bắt đầu, rồi tính ra:
-   *  - việc nào được phép Start,
-   *  - việc nào bị chặn và bị chặn bởi ai.
-   *
-   * Chỉ việc CÓ giờ bắt đầu mới tham gia: event all-day (deadline) và
-   * event Google Calendar không có "giờ bắt đầu" để so sánh.
-   */
-
-  /** Danh sách việc xếp thứ tự — nguồn cho luật bên dưới. */
-  const sequenceItems = useMemo<SequencedItem[]>(() => {
-    const items: SequencedItem[] = [];
-    const seen = new Set<string>();
-
-    /*
-     * Thêm 1 việc vào danh sách, bỏ qua nếu trùng khoá.
-     *
-     * @param key        Khoá ổn định (slot / subtask / task).
-     * @param title      Tên hiển thị (dùng cho tooltip).
-     * @param startAt    Giờ bắt đầu (epoch ms).
-     * @param owner      Task hoặc subtask sở hữu việc này (để xem status).
-     * @param phase      Phase của slot (để biết đang chạy không).
-     */
-    const push = (
-      key: string,
-      title: string,
-      startAt: number,
-      owner: { status?: string | null } | undefined,
-      phase: ReturnType<typeof toSlotPhase>,
-    ) => {
-      if (!Number.isFinite(startAt)) return;
-      if (seen.has(key)) return;
-      seen.add(key);
-
-      const ownerStatus = owner?.status ?? "";
-      const isRunning = phase === "InProgress" || phase === "Overrun";
-
-      items.push({
-        key,
-        title,
-        startAt,
-        dayAt: startOfDay(new Date(startAt)).getTime(),
-        isPending: !isClosedStatus(ownerStatus),
-        isRunning,
-      });
-    };
-
-    for (const ev of events) {
-      // Chỉ việc có giờ bắt đầu thật. All-day = deadline (không xếp được).
-      if (ev.isAllDay) continue;
-      // Không phải việc của ta (Google event) → không xếp.
-      if (!ev.taskId) continue;
-      /*
-       * Slot của việc nhóm cũng không tham gia luật "làm trước - làm sau":
-       * luật này chặn nút Start của nhánh cá nhân, còn slot nhóm bấm giờ ở
-       * trang nhóm (endpoint riêng).
-       */
-      if (ev.groupTaskId) continue;
-      /*
-       * ⚠️ Task GỘP nhiều subtask (aggregate): các event con đã bị lọc khỏi
-       * `events`, chỉ còn 1 event tổng. Nhưng event tổng hiển thị ở NHIỀU cột
-       * ngày (mỗi ngày có 1 subtask) → ta phải tách ra từng khối con để mỗi
-       * khối là 1 mắt xích trong chuỗi thứ tự.
-       */
-      if (ev.aggregatedEvents && ev.aggregatedEvents.length > 0) {
-        for (const child of ev.aggregatedEvents) {
-          const childKey = child.scheduleSlotId
-            ? `slot:${child.scheduleSlotId}`
-            : child.subTaskId
-              ? `sub:${child.subTaskId}`
-              : child.taskId
-                ? `task:${child.taskId}`
-                : null;
-          if (!childKey) continue;
-          const childOwner = child.subTaskId
-            ? subtasks.find((s) => s.id === child.subTaskId)
-            : child.taskId
-              ? tasksById[child.taskId]
-              : undefined;
-          push(
-            childKey,
-            child.subtask?.title ?? child.title,
-            child.start.getTime(),
-            childOwner,
-            toSlotPhase(child.slotStatus ?? child.status),
-          );
-        }
-        continue;
-      }
-
-      /*
-       * Khoá: ưu tiên slot (vì 1 task có thể có nhiều slot ở nhiều ngày),
-       * nếu không có slot thì dùng subtask, cuối cùng là task.
-       */
-      const key = ev.scheduleSlotId
-        ? `slot:${ev.scheduleSlotId}`
-        : ev.subTaskId
-          ? `sub:${ev.subTaskId}`
-          : `task:${ev.taskId}`;
-
-      // Trạng thái: task gốc, hoặc subtask nếu event là subtask.
-      const owner = ev.subTaskId
-        ? subtasks.find((s) => s.id === ev.subTaskId)
-        : tasksById[ev.taskId];
-
-      push(
-        key,
-        ev.title,
-        ev.start.getTime(),
-        owner,
-        toSlotPhase(ev.slotStatus ?? ev.status),
-      );
-    }
-
-    return items;
-  }, [events, subtasks, tasksById]);
-
-  /** Kết quả luật: việc nào được Start, việc nào bị chặn (và bị ai). */
-  const sequenceGate = useMemo<SequenceGate>(
-    () => computeSequenceGate(sequenceItems),
-    [sequenceItems],
-  );
-
-  /**
-   * Lý do (tiếng Anh) để việc này bị chặn — hoặc `null` nếu được phép.
-   *
-   * @param ev  Event đang render.
-   * @param day Ngày của ô lịch — quan trọng với task GỘP nhiều subtask (một
-   *             event hiện ở nhiều cột ngày, mỗi ngày 1 khối con khác nhau).
-   */
-  const blockedReasonFor = useCallback(
-    (ev: CalEvent, day?: Date): string | null => {
-      if (!ev.taskId) return null;
-
-      /** Tra lý do chặn theo khoá việc (null = được phép Start). */
-      const reasonForKey = (key: string): string | null => {
-        const item = sequenceItems.find((i) => i.key === key);
-        if (!item) return null;
-        if (isItemAllowed(sequenceGate, key, item.dayAt)) return null;
-        const blockerKey = sequenceGate.blockedBy.get(key);
-        const blocker = blockerKey
-          ? sequenceItems.find((i) => i.key === blockerKey)
-          : null;
-        return blockedTooltip(blocker?.title ?? null);
-      };
-
-      /*
-       * Task GỘP: event tổng hiển thị ở nhiều cột ngày. Mỗi cột ứng với 1
-       * khối con (subtask) → ta tra khối con rơi vào đúng ngày đó.
-       */
-      if (ev.aggregatedEvents && ev.aggregatedEvents.length > 0) {
-        const dayMs = day ? startOfDay(day).getTime() : null;
-        const child =
-          ev.aggregatedEvents.find((c) => {
-            if (dayMs == null) return false;
-            const cs = startOfDay(c.start).getTime();
-            const ce = startOfDay(c.end).getTime();
-            return cs <= dayMs && ce >= dayMs;
-          }) ?? ev.aggregatedEvents[0];
-        const childKey = child.scheduleSlotId
-          ? `slot:${child.scheduleSlotId}`
-          : child.subTaskId
-            ? `sub:${child.subTaskId}`
-            : child.taskId
-              ? `task:${child.taskId}`
-              : null;
-        if (!childKey) return null;
-        return reasonForKey(childKey);
-      }
-
-      const key = ev.scheduleSlotId
-        ? `slot:${ev.scheduleSlotId}`
-        : ev.subTaskId
-          ? `sub:${ev.subTaskId}`
-          : `task:${ev.taskId}`;
-      return reasonForKey(key);
-    },
-    [sequenceGate, sequenceItems],
   );
 
   /**
@@ -2895,7 +2696,6 @@ export function SchedulePage() {
           subtasks={subtasks}
           focusSlotId={focusSlotId}
           selectedSubTaskIds={focusSubTaskIds}
-          blockedReasonFor={blockedReasonFor}
           projectsById={projectsById}
           groupsById={groupsById}
           groupNamesByTaskId={groupNamesByTaskId}
@@ -4430,6 +4230,7 @@ function CellPopover({
                               subTaskId={sl.subTaskId}
                               status={sl.status}
                               plannedMinutes={sl.proposedMinutes}
+                              startTime={sl.startTime}
                               taskTitle={
                                 it.task?.title ?? it.subtask?.title ?? null
                               }
@@ -4510,7 +4311,7 @@ function NowBadge({ start, end }: { start: Date; end: Date }) {
 }
 
 function EventDetailModal({
-  event, subtasks, focusSlotId, selectedSubTaskIds, blockedReasonFor, onClose, onDelete, onSlotChanged, onEditSlot,
+  event, subtasks, focusSlotId, selectedSubTaskIds, onClose, onDelete, onSlotChanged, onEditSlot,
   projectsById, groupsById, groupNamesByTaskId,
 }: {
   event: CalEvent;
@@ -4548,14 +4349,6 @@ function EventDetailModal({
   onEditSlot?: (slotId: string) => void;
   /** Refetch lịch sau khi slot đổi trạng thái (Start/Stop). */
   onSlotChanged?: () => void;
-  /**
-   * Lý do bị chặn theo luật "làm trước - làm sau" (tiếng Anh) — hoặc `null`
-   * nếu được phép Start.
-   *
-   * Luật này trước đây áp dụng ngay trên card lịch; nay các nút nằm trong
-   * modal → vẫn truyền xuống để nút Start bị disable + tooltip giải thích.
-   */
-  blockedReasonFor?: (ev: CalEvent, day?: Date) => string | null;
   /**
    * Map projectId -> ProjectDto — fallback tên dự án khi BE không enrich
    * `projectName` (fallback path build event từ local tasks/slots).
@@ -4831,6 +4624,9 @@ function EventDetailModal({
         child?.slotPlannedMinutes ??
         event.slotPlannedMinutes ??
         undefined,
+      /** Giờ bắt đầu slot — dùng tính cảnh báo lệch giờ (sớm/muộn). */
+      startTime:
+        dto?.startTime ?? child?.start.toISOString() ?? event.start.toISOString(),
     };
   }, [focusSlotId, slotId, slot, event]);
 
@@ -5029,17 +4825,13 @@ function EventDetailModal({
                 subTaskId={focusSubTaskId}
                 status={focusInfo.status}
                 plannedMinutes={focusInfo.plannedMinutes}
+                startTime={focusInfo.startTime}
                 taskTitle={event.task?.title ?? event.subtask?.title ?? null}
                 /*
                  * Nếu khối giờ đã hiện nút Start/Make up riêng bên cột phải
                  * → ẩn bộ nút ở đây để không trùng.
                  */
                 showActions={!focusBlock}
-                blockedReason={
-                  blockedReasonFor
-                    ? blockedReasonFor(focusBlock?.ev ?? event)
-                    : null
-                }
                 onChanged={onSlotChanged}
               />
             )}
@@ -5202,13 +4994,8 @@ function EventDetailModal({
                                   subTaskId={b.slot?.subTaskId ?? b.subtaskId ?? null}
                                   status={b.slotStatus ?? b.status}
                                   plannedMinutes={b.slotPlannedMinutes ?? undefined}
+                                  startTime={b.slot?.startTime ?? b.start.toISOString()}
                                   taskTitle={b.title}
-                                  /* Luật "làm trước - làm sau" — xem TaskCard. */
-                                  blockedReason={
-                                    b.ev && blockedReasonFor
-                                      ? blockedReasonFor(b.ev)
-                                      : null
-                                  }
                                   onChanged={onSlotChanged}
                                 />
                               </div>

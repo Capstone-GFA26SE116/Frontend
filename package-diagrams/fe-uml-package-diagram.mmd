@@ -1,0 +1,105 @@
+%%{init: {"theme":"base","look":"classic","themeVariables":{"primaryColor":"#ffffff","primaryTextColor":"#000000","primaryBorderColor":"#000000","secondaryColor":"#ffffff","tertiaryColor":"#ffffff","lineColor":"#000000","clusterBkg":"#ffffff","clusterBorder":"#000000","fontFamily":"Arial, Helvetica, sans-serif","fontSize":"13px"}}}%%
+classDiagram
+direction TB
+
+    class Bootstrap["Application Bootstrap"]
+
+    namespace Routing["Routing"] {
+        class RouteTable["Route Table"]
+        class RouteGuards["Route Guards"]
+    }
+
+    namespace Layouts["Layouts"] {
+        class ApplicationShell["Application Shell"]
+        class AuthShell["Authentication Shell"]
+    }
+
+    namespace Pages["Pages"] {
+        class DemoPage["Demo Page"]
+        class PublicPages["Public Pages"]
+        class WorkspacePages["Workspace Pages"]
+        class AIPages["AI Pages"]
+        class GroupPages["Group Pages"]
+        class AdminPages["Admin Pages"]
+    }
+
+    namespace Components["Components"] {
+        class SharedComponents["Shared Components"]
+        class FocusComponents["Focus Components"]
+        class ScheduleComponents["Schedule Components"]
+        class TaskComponents["Task Components"]
+    }
+
+    namespace StateManagement["State Management"] {
+        class AuthenticationState["Authentication State"]
+        class NotificationsState["Notifications State"]
+        class DemoModeState["Demo Mode State"]
+        class SessionStorage["Session Storage"]
+    }
+
+    namespace Hooks["Hooks"] {
+        class FocusSessionHook["Focus Session"]
+        class NotificationsHook["Notifications"]
+        class GoogleCalendarHook["Google Calendar"]
+    }
+
+    namespace APIServices["API Services"] {
+        class ApiClient["API Client"]
+        class GroupApi["Group API"]
+        class GroupAIApi["Group AI API"]
+        class AdminApi["Admin API"]
+    }
+
+    namespace Utilities["Utilities"] {
+        class DateValidation["Date Validation"]
+        class StatusRules["Status Rules"]
+        class ErrorFilter["Third Party Error Filter"]
+    }
+
+    namespace Styles["Styles"] {
+        class GlobalStyles["Global Styles"]
+        class ComponentStyles["Component Styles"]
+    }
+
+    Bootstrap ..> RouteTable
+    Bootstrap ..> AuthenticationState
+    Bootstrap ..> NotificationsState
+
+    RouteTable ..> RouteGuards
+    RouteTable ..> Pages
+    RouteGuards ..> AuthenticationState
+
+    ApplicationShell ..> Components
+    AuthShell ..> Components
+
+    DemoPage ..> DemoModeState
+    PublicPages ..> AuthenticationState
+    WorkspacePages ..> ApiClient
+    WorkspacePages ..> Components
+    AIPages ..> ApiClient
+    AIPages ..> GroupAIApi
+    GroupPages ..> GroupApi
+    AdminPages ..> AdminApi
+
+    SharedComponents ..> StatusRules
+    SharedComponents ..> NotificationsState
+    FocusComponents ..> FocusSessionHook
+    FocusComponents ..> NotificationsHook
+    ScheduleComponents ..> DateValidation
+    TaskComponents ..> ApiClient
+
+    AuthenticationState ..> ApiClient
+    NotificationsState ..> NotificationsHook
+    SessionStorage ..> AuthenticationState
+    DemoModeState ..> DemoPage
+
+    FocusSessionHook ..> ApiClient
+    NotificationsHook ..> ApiClient
+    GoogleCalendarHook ..> ApiClient
+
+    GroupApi ..> DateValidation
+    GroupAIApi ..> GroupApi
+    AdminApi ..> ApiClient
+
+    ApiClient ..> StatusRules
+    ComponentStyles ..> GlobalStyles

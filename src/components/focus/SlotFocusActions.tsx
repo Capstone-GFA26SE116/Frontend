@@ -9,6 +9,8 @@ import {
   isSlotFaded,
   isSlotRunning,
   slotPhaseLabel,
+  startTiming,
+  startTimingLabel,
   toSlotPhase,
 } from "./focus-logic";
 import { OverrunDialog } from "./OverrunDialog";
@@ -38,6 +40,14 @@ import "./focus.css";
  *
  * Slot đang chạy ở tab khác vẫn hiện "Stop" — vì `GET /api/focus/current`
  * là nguồn sự thật toàn cục, không phụ thuộc slot nào được bấm.
+ *
+ * ⚠️ ĐANG CÓ PHIÊN KHÁC CHẠY → mọi nút Start bị **disable** (icon ổ khoá),
+ * chỉ slot đang chạy hiện nút Stop. Nguồn sự thật: `useFocusActions()`
+ * (`GET /api/focus/current`). BE sẽ trả 409 nếu vẫn gọi Start.
+ *
+ * ⚠️ KHÔNG có luật thứ tự "làm trước - làm sau" nữa: việc xếp lịch SAU
+ * vẫn Start được (BE cũng không chặn). Cảnh báo lệch giờ (sớm/muộn) chỉ
+ * là thông tin, không chặn hành động.
  */
 
 export interface SlotFocusActionsProps {
@@ -60,8 +70,6 @@ export interface SlotFocusActionsProps {
   status: string | null | undefined;
   /** Phút dự kiến của slot — dùng cho mốc đồng hồ. */
   plannedMinutes?: number;
-  /** Đã có phiên khác đang chạy (chặn Start). */
-  blockedByOtherSession?: boolean;
   /** Kích thước nhỏ (dùng trong chip lịch). */
   compact?: boolean;
   /** Callback sau khi slot đổi trạng thái → refetch lịch. */
@@ -69,13 +77,12 @@ export interface SlotFocusActionsProps {
   /** Tên task — hiện trong dialog "Cần thêm phút". */
   taskTitle?: string | null;
   /**
-   * Lý do bị chặn (tiếng Anh) — VD: "Finish 'X' first".
+   * Giờ bắt đầu của slot (ISO 8601 hoặc `Date`).
    *
-   * Khi có giá trị: nút Start **vẫn hiện** nhưng bị disable, và tooltip
-   * giải thích lý do. Đây là luật "làm trước - làm sau" của trang lịch
-   * (chỉ ở FE, xem `sequence-logic.ts`).
+   * ⚠️ Optional — dùng để tính cảnh báo lệch giờ (sớm/muộn) hiển thị
+   * trên nút Start. Thiếu thì không hiện cảnh báo, Start vẫn bình thường.
    */
-  blockedReason?: string | null;
+  startTime?: string | Date | null;
 }
 
 export function SlotFocusActions({
@@ -84,13 +91,13 @@ export function SlotFocusActions({
   subTaskId,
   status,
   plannedMinutes,
-  blockedByOtherSession,
   compact,
   onChanged,
   taskTitle,
-  blockedReason,
+  startTime,
 }: SlotFocusActionsProps) {
-  const { start, openStopDialog, busy } = useFocusActions();
+  const { start, openStopDialog, busy, hasActiveSession, currentSlotId } =
+    useFocusActions();
   const phase = toSlotPhase(status);
 
   /** Mở dialog "Cần thêm X phút" (spec BE bước 8). */
@@ -153,7 +160,16 @@ export function SlotFocusActions({
   // Slot đã ẩn mờ → không hiện gì.
   if (isSlotDimmed(phase)) return null;
 
-  const running = isSlotRunning(phase);
+  /*
+   * Slot này có đang chạy không?
+   *
+   * ⚠️ Dựa trên `currentSlotId` (nguồn sự thật toàn cục từ
+   * `GET /api/focus/current`) CHỨ KHÔNG chỉ status của slot → nếu data
+   * lịch bị stale (slot vẫn `Approved` trong khi phiên đã chạy) thì nút
+   * vẫn đúng phải là Stop.
+   */
+  const running =
+    isSlotRunning(phase) || (hasActiveSession && currentSlotId === slotId);
   const startable = canStartSlot(phase);
 
   /*
@@ -217,19 +233,6 @@ export function SlotFocusActions({
     );
   }
 
-  // Đang có phiên khác chạy → không cho Start (BE sẽ trả 409).
-  if (blockedByOtherSession) {
-    return (
-      <span
-        className={`fc-slot-note${compact ? " fc-slot-note--compact" : ""}`}
-        title="Another focus session is already running"
-      >
-        <span className="material-symbols-outlined">info</span>
-        <span>Another session running</span>
-      </span>
-    );
-  }
-
   const label =
     phase === "Missed"
       ? "Make up"
@@ -242,18 +245,21 @@ export function SlotFocusActions({
   const faded = isSlotFaded(phase);
 
   /*
-   * Bị chặn bởi luật "làm trước - làm sau" (chỉ ở FE).
+   * Đang có phiên KHÁC chạy → disable Start (BE sẽ trả 409 nếu gọi).
    *
-   * → VẪN hiện nút Start nhưng disable + tooltip giải thích. Người dùng
-   *   thấy rõ là có việc, chỉ là chưa được phép làm chưa.
+   * ⚠️ Không chặn nhóm: nhóm có session riêng (`/api/group-focus/current`)
+   * và endpoint riêng → nhánh cá nhân không bị ảnh hưởng.
+   *
+   * → VẪN hiện nút Start nhưng disable + icon ổ khoá. Người dùng thấy rõ
+   *   là có việc, chỉ là chưa được phép làm chưa.
    */
-  if (blockedReason) {
+  if (hasActiveSession && !running) {
     return (
       <button
         type="button"
         className={`fc-slot-btn fc-slot-btn--start fc-slot-btn--blocked${compact ? " fc-slot-btn--compact" : ""}`}
         disabled
-        title={blockedReason}
+        title="Another focus session is already running — stop it first"
       >
         <span className="material-symbols-outlined">lock</span>
         <span>{label}</span>
@@ -262,6 +268,12 @@ export function SlotFocusActions({
     );
   }
 
+  /*
+   * Cảnh báo lệch giờ so với lịch (sớm / muộn) — CHỈ để thông tin, KHÔNG
+   * chặn Start. Việc xếp lịch sau vẫn làm được bình thường.
+   */
+  const timingText = startTimingLabel(startTiming(startTime));
+
   return (
     <button
       type="button"
@@ -269,13 +281,20 @@ export function SlotFocusActions({
       onClick={() => void handleStart()}
       disabled={busy}
       title={
-        plannedMinutes
-          ? `Start the focus session (${plannedMinutes} min)`
-          : "Start the focus session"
+        timingText
+          ? `${timingText}. Start the focus session${
+              plannedMinutes ? ` (${plannedMinutes} min)` : ""
+            }`
+          : plannedMinutes
+            ? `Start the focus session (${plannedMinutes} min)`
+            : "Start the focus session"
       }
     >
       <span className="material-symbols-outlined">play_circle</span>
       <span>{label}</span>
+      {timingText ? (
+        <span className="fc-slot-btn__timing">{timingText}</span>
+      ) : null}
       <span className="fc-slot-btn__status">{slotPhaseLabel(phase)}</span>
     </button>
   );

@@ -72,6 +72,34 @@ export function signalAffectsSchedule(signal: {
   );
 }
 
+/**
+ * Tín hiệu này có làm thay đổi **thành viên của nhóm** không?
+ *
+ * Khi lời mời được chấp nhận (người được mời vào nhóm) → danh sách thành viên
+ * thay đổi. BE hiện chưa phát thông báo riêng cho việc này (spec mục 6 chỉ
+ * liệt kê `GroupInvited` / `GroupAssigned` / `GroupStatusChanged` /
+ * `GroupMention` / `GroupChangeRequested` / `GroupChangeDecided`), nên ta còn
+ * bắt thêm các biến thể do BE có thể gửi.
+ *
+ * → Trả `true` cho mọi tín hiệu liên quan tới vòng đời thành viên.
+ */
+export function signalAffectsMembers(signal: { rawType?: string }): boolean {
+  const t = (signal.rawType ?? "").trim();
+  if (!t) return false;
+  /*
+   * Chỉ bắt sự kiện vòng đời thành viên — KHÔNG bắt `GroupMention` /
+   * `GroupAssigned` (quá thường xuyên, không liên quan danh sách thành viên).
+   */
+  return (
+    t.includes("GroupMember") ||
+    t.includes("MemberJoined") ||
+    t.includes("InvitationAccepted") ||
+    t.includes("GroupJoined") ||
+    t.includes("GroupInviteAccepted") ||
+    t.includes("GroupMemberLeft")
+  );
+}
+
 /** Kiểu trạng thái kết nối SignalR. */
 export type SignalRStatus =
   | "disconnected"

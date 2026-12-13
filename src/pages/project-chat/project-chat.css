@@ -73,6 +73,98 @@
   margin-top: 10px;
 }
 
+.pc-schedule-summary,
+.pc-schedule-days {
+  display: grid;
+  gap: 6px;
+}
+
+.pc-panel .pc-schedule-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  color: var(--aic-mute);
+}
+
+.pc-schedule-summary strong {
+  color: var(--aic-ink);
+}
+
+.pc-schedule-status {
+  color: var(--aic-primary);
+  font-size: 0.8rem;
+  text-align: end;
+}
+
+.pc-schedule-day {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--aic-border);
+  border-radius: 7px;
+}
+
+.pc-schedule-day > summary,
+.pc-schedule-reason > summary {
+  cursor: pointer;
+}
+
+.pc-schedule-day > summary > span {
+  float: inline-end;
+  color: var(--aic-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-schedule-warnings > summary {
+  font-weight: 600;
+}
+
+.pc-schedule-slots {
+  list-style: none;
+  padding: 0;
+  margin: 7px 0 0;
+}
+
+.pc-schedule-slots > li {
+  display: grid;
+  grid-template-columns: minmax(6.7rem, max-content) minmax(0, 1fr);
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--aic-border);
+}
+
+.pc-schedule-time,
+.pc-schedule-reason {
+  color: var(--aic-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.pc-schedule-controls {
+  padding: 6px 0;
+}
+
+.pc-schedule-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pc-schedule-controls input {
+  min-height: 34px;
+  padding: 4px 8px;
+  color: inherit;
+  background: var(--aic-canvas);
+  border: 1px solid var(--aic-border);
+  border-radius: 6px;
+  color-scheme: dark;
+}
+
+@media (max-width: 480px) {
+  .pc-schedule-slots > li {
+    grid-template-columns: 1fr;
+  }
+}
+
 .pc-draft-item {
   display: flex;
   align-items: baseline;

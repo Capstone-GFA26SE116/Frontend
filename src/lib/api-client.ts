@@ -1957,6 +1957,8 @@ export async function getScheduleSlotChange(
 export interface ProposeScheduleRequest {
   task_ids: string[];
   language?: string;
+  unavailable_days?: string[];
+  availability_note?: string;
 }
 
 /** 1 khung giờ AI đề xuất. `start`/`end` là ISO 8601 **UTC** (kèm hậu tố Z). */
@@ -1990,6 +1992,7 @@ export interface ProposeScheduleResponse {
   explanation: string | null;
   slots: ProposedSlotDto[];
   warnings: ScheduleWarningDto[];
+  unavailable_days?: string[];
 }
 
 export function approveScheduleProposal(proposalId: string) {
@@ -2024,6 +2027,8 @@ export async function proposeSchedule(
     body: JSON.stringify({
       task_ids: ids,
       language: body.language ?? "vi",
+      unavailable_days: body.unavailable_days,
+      availability_note: body.availability_note,
     }),
   });
 }

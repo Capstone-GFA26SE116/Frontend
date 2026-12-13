@@ -17,6 +17,7 @@ import { ChatHistoryPanel } from "../copilot/ChatHistoryPanel";
 import { isTaskDone } from "../copilot/ai-chat-logic";
 import { ProjectTree } from "../copilot/ProjectTree";
 import { useProjectChat } from "../copilot/useProjectChat";
+import { ScheduleReview } from "./ScheduleReview";
 import { TaskCompanion } from "./TaskCompanion";
 import "../copilot/copilot.css";
 import "./project-chat.css";
@@ -117,7 +118,15 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
   }
 
   function sendMessage() {
-    const text = chat.draftText.trim().normalize("NFC").toLowerCase();
+    const message = chat.draftText.trim();
+    const text = message.normalize("NFC").toLowerCase();
+    if (!chat.files.length && !chat.documentIds.length && proposal && !confirmed &&
+      /^(?:(?:tôi|tui|mình|em)\s+)?(?:bận (?:cả )?ngày\s+\d|ngày\s+\S+\s+(?:(?:tôi|tui|mình|em)\s+)?bận\b)/u.test(text)) {
+      void recalculate(proposal.unavailable_days ?? [], message).then((updated) => {
+        if (updated) chat.setDraftText((current) => current.trim() === message ? "" : current);
+      });
+      return;
+    }
     if (!chat.files.length && !chat.documentIds.length && /chia nhỏ|phân rã|break\s*down|split/i.test(text)) {
       const matches = splittable.filter((task) => text.includes(task.title.normalize("NFC").toLowerCase()));
       if (matches.length === 1) {
@@ -192,11 +201,40 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       chat.tasks.find((task) => task.id === taskId)?.title || scope?.title;
   }
 
+  async function recalculate(dates: string[], note?: string) {
+    if (!scope?.ids.length || !proposal || confirmed || scheduleInFlight.current) return false;
+    scheduleInFlight.current = true;
+    setBusy(true);
+    setDeferred(false);
+    setScheduleError("");
+    try {
+      const result = await proposeSchedule({
+        task_ids: scope.ids,
+        language: note ? "vi" : "en",
+        unavailable_days: dates,
+        availability_note: note,
+      });
+      if (!result.ok) {
+        setScheduleError(result.error);
+        return false;
+      }
+      setProposal(result.data);
+      if (result.data.unavailable_days === undefined) {
+        setScheduleError("The scheduling service did not confirm the busy dates.");
+        return false;
+      }
+      return true;
+    } finally {
+      scheduleInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   const schedulePanel = scope && (
     <section className="pc-panel" aria-label="Schedule proposal">
       <div className="pc-panel-title">
-        <strong>{confirmed ? "Added to the calendar" : "Find time for " + scope.title}</strong>
-        {proposal && !confirmed && proposal.slots.length > 0 && <span>Awaiting approval</span>}
+        <strong>{confirmed ? "Added to the calendar" : proposal ? "Review suggested times" : "Find time for " + scope.title}</strong>
+        {proposal && !confirmed && proposal.slots.length > 0 && <span className="pc-schedule-status">Awaiting approval</span>}
       </div>
       {!!existingSlots.length && <>
         <p>{usingExisting ? "You can work on this in the slot you already have." : "This task already has its own slot."}</p>
@@ -208,32 +246,16 @@ function Companion({ projectId, conversationId }: { projectId: string; conversat
       </>}
       {proposal && (deferred ? (
         <button type="button" className="aic-btn aic-btn--secondary" onClick={() => setDeferred(false)}>Review the suggested times</button>
-      ) : <>
-        {!proposal.slots.length && <p>No suitable slot found for this scope yet.</p>}
-        {!!proposal.slots.length && <ul className="pc-slot-list">{proposal.slots.map((slot) => (
-          <li key={slot.slot_id}>
-            <strong>{nameOf(slot.task_id, slot.subtask_id)}</strong>
-            <div>{formatTime(slot.start)} – {formatTime(slot.end)}</div>
-            {slot.explanation && <p>{slot.explanation}</p>}
-          </li>
-        ))}</ul>}
-        {proposal.warnings.map((warning, index) => (
-          <p key={index}>{warning.message ?? `${nameOf(warning.task_id, null)} does not have a suitable slot yet.`}</p>
-        ))}
-        {!proposal.is_feasible && !proposal.warnings.length && <p>
-          Some work could not be scheduled{proposal.missing_minutes > 0 ? ` · ${proposal.missing_minutes} minutes still missing` : ""}.
-        </p>}
-        {confirmed ? (
-          <button type="button" className="aic-btn aic-btn--secondary" onClick={() => navigate("/schedule")}>See the calendar</button>
-        ) : !!proposal.slots.length && (
-          <div className="pc-actions">
-            <button type="button" className="aic-btn aic-btn--primary" disabled={busy} onClick={() => void approve()}>
-              Add {proposal.slots.length} slots to the calendar
-            </button>
-            <button type="button" className="aic-btn aic-btn--secondary" disabled={busy} onClick={() => setDeferred(true)}>Later</button>
-          </div>
-        )}
-      </>)}
+      ) : <ScheduleReview
+        proposal={proposal}
+        busy={busy}
+        confirmed={confirmed}
+        nameOf={nameOf}
+        onRecalculate={recalculate}
+        onApprove={() => void approve()}
+        onLater={() => setDeferred(true)}
+        onCalendar={() => navigate("/schedule")}
+      />)}
       {busy && <p role="status">Processing the schedule…</p>}
       {scheduleError && <p role="alert">{scheduleError}</p>}
       {!busy && (scheduleError || existingSlots.length > 0) &&

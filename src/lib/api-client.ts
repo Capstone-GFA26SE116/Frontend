@@ -3801,6 +3801,154 @@ export async function saveProductiveHoursOnboarding(
   );
 }
 
+/* ================================================================
+ * WORK PROFILE — hồ sơ cách làm việc (AI service, không tốn lượt AI)
+ * ----------------------------------------------------------
+ * GET /profile/work-profile?days=30|90&domain_id=<uuid>
+ *
+ * - `days`     : 30 hoặc 90, mặc định 90. Khoảng thống kê tính từ 00:00
+ *                theo múi giờ người dùng đến thời điểm request.
+ * - `domain_id`: UUID loại việc (tùy chọn). Luôn trả `domains` để FE dựng
+ *                bộ lọc; tham số này thu hẹp `periods_by_domain` và
+ *                `latest_update`.
+ *
+ * Số liệu có thể null với tài khoản mới (k, trung vị, latest_update).
+ * ================================================================ */
+
+export type WorkProfileDays = 30 | 90;
+
+export interface WorkProfileSettings {
+  time_zone: string | null;
+  workday_start: string | null;
+  workday_end: string | null;
+  works_on_weekend: boolean | null;
+  buffer_minutes: number | null;
+}
+
+export interface WorkProfileBreak {
+  start: string | null;
+  end: string | null;
+}
+
+export type WorkProfileHourSource = "onboarding" | "learned";
+
+export interface WorkProfileHourScore {
+  /** Giờ trong ngày (0–23). */
+  hour: number;
+  /** Điểm hiệu quả dạng chuỗi thập phân (VD "0.80"). */
+  score: string | number | null;
+  prior: string | number | null;
+  source: WorkProfileHourSource | null;
+}
+
+export interface WorkProfileProductiveHours {
+  onboarded: boolean | null;
+  /** Các khối đã chọn lúc onboarding (VD ["afternoon"]). */
+  blocks: string[] | null;
+  hours: WorkProfileHourScore[] | null;
+  /** Các giờ tốt nhất theo hồ sơ điểm hiện tại. */
+  top_hours: number[] | null;
+}
+
+export type WorkProfileSchedulingSource =
+  | "learned"
+  | "default"
+  | "reference_only"
+  | "unavailable";
+
+export interface WorkProfileSchedulingExample {
+  estimate_minutes: number | null;
+  work_minutes: number | null;
+  source: WorkProfileSchedulingSource | null;
+}
+
+export interface WorkProfileDomain {
+  domain_id: string;
+  name: string | null;
+  /** Hệ số K đã học hiện tại. */
+  k: number | null;
+  learning_samples: number | null;
+  duration_samples: number | null;
+  median_estimated_minutes: number | null;
+  median_actual_minutes: number | null;
+  median_duration_delta_minutes?: number | null;
+  scheduling_example?: WorkProfileSchedulingExample | null;
+}
+
+export type WorkProfilePeriod = "morning" | "afternoon" | "night";
+
+export interface WorkProfilePeriodStat {
+  period: WorkProfilePeriod;
+  sessions: number | null;
+  successful_sessions: number | null;
+}
+
+export interface WorkProfileDailyRhythm {
+  first_start: string | null;
+  last_end: string | null;
+  sample_days: number | null;
+  minimum_days: number | null;
+}
+
+export interface WorkProfileDurationExample {
+  task_id: string | null;
+  task_title: string | null;
+  learned_at: string | null;
+  estimated_minutes: number | null;
+  actual_minutes: number | null;
+}
+
+export interface WorkProfileSchedulingImpact {
+  estimate_minutes: number | null;
+  previous_work_minutes: number | null;
+  current_work_minutes: number | null;
+  applies_to_schedule: boolean | null;
+}
+
+export interface WorkProfileLatestUpdate {
+  task_id: string | null;
+  task_title: string | null;
+  domain_id: string | null;
+  domain_name: string | null;
+  learned_at: string | null;
+  estimated_minutes: number | null;
+  actual_minutes: number | null;
+  previous_k: number | null;
+  current_k: number | null;
+  scheduling_impact?: WorkProfileSchedulingImpact | null;
+}
+
+export interface WorkProfileDto {
+  days: number;
+  since: string | null;
+  until: string | null;
+  settings: WorkProfileSettings | null;
+  breaks: WorkProfileBreak[] | null;
+  productive_hours: WorkProfileProductiveHours | null;
+  domains: WorkProfileDomain[] | null;
+  periods_by_domain: Record<string, WorkProfilePeriodStat[]> | null;
+  minimum_period_samples: number | null;
+  daily_rhythm?: WorkProfileDailyRhythm | null;
+  recent_duration_examples?: WorkProfileDurationExample[] | null;
+  latest_update?: WorkProfileLatestUpdate | null;
+}
+
+/**
+ * GET /profile/work-profile
+ * Hồ sơ thời lượng + thói quen theo buổi + thiết lập lịch. Không tốn lượt AI.
+ */
+export async function getWorkProfile(params?: {
+  days?: WorkProfileDays;
+  domainId?: string;
+}): Promise<ApiResult<WorkProfileDto>> {
+  const qs = new URLSearchParams();
+  qs.set("days", String(params?.days === 30 ? 30 : 90));
+  if (params?.domainId) qs.set("domain_id", params.domainId);
+  return aiFetch<WorkProfileDto>(`/profile/work-profile?${qs.toString()}`, {
+    method: "GET",
+  });
+}
+
 /* ============================================================
  * Subscription plans (GET /api/subscription-plans)
  * ----------------------------------------------------------

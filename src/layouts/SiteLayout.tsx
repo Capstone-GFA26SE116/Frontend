@@ -300,7 +300,7 @@ export function SiteLayout() {
                       </div>
                       <div className="site-user-menu-divider" aria-hidden="true" />
                       <Link
-                        to="/dashboard"
+                        to="/productive-hours"
                         className="site-user-menu-item"
                         role="menuitem"
                         onClick={() => setMenuOpen(false)}
@@ -309,9 +309,9 @@ export function SiteLayout() {
                           className="material-symbols-outlined"
                           aria-hidden="true"
                         >
-                          dashboard
+                          settings
                         </span>
-                        <span>Workspace</span>
+                        <span>Settings</span>
                       </Link>
                       <Link
                         to="/profile"
@@ -326,6 +326,21 @@ export function SiteLayout() {
                           account_circle
                         </span>
                         <span>Profile</span>
+                      </Link>
+                      {/* Work profile — cách tôi làm việc (AI học K, thói quen) */}
+                      <Link
+                        to="/work-profile"
+                        className="site-user-menu-item"
+                        role="menuitem"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        <span
+                          className="material-symbols-outlined"
+                          aria-hidden="true"
+                        >
+                          psychology
+                        </span>
+                        <span>Work profile</span>
                       </Link>
                       {/* Việc nhóm được giao cho tôi — bấm giờ, đề xuất đổi giờ */}
                       <Link

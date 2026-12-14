@@ -17,6 +17,7 @@ import { ProjectImportPage } from "./pages/project-import/ProjectImport";
 import { ChatHistoryPage } from "./pages/chat-history/ChatHistory";
 import { AnalyticsPage } from "./pages/analytics/Analytics";
 import { ProductiveHoursPage } from "./pages/productive-hours/ProductiveHours";
+import { WorkProfilePage } from "./pages/work-profile/WorkProfile";
 import { ClientsPage } from "./pages/clients/Clients";
 import { ProjectDetailPage } from "./pages/project-detail/ProjectDetail";
 import { PlanningPage } from "./pages/planning/Planning";
@@ -266,6 +267,11 @@ function App() {
         <Route
           path="/productive-hours"
           element={guarded("Giờ hiệu quả", <ProductiveHoursPage />)}
+        />
+        {/* Work Profile — GET /profile/work-profile?days=&domain_id= */}
+        <Route
+          path="/work-profile"
+          element={guarded("Work profile", <WorkProfilePage />)}
         />
         <Route path="/profile" element={guarded("Hồ sơ", <ProfilePage />)} />
         <Route

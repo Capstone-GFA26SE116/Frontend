@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { useAuth } from "../../auth/useAuth";
+import { WorkspaceChat } from "./WorkspaceChat";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CenterToasts } from "../../components/Toast";
 import type { ChatHistoryItemDto } from "../../lib/api-client";
@@ -30,8 +32,14 @@ import "./copilot.css";
  * =========================================================== */
 
 export function CopilotPage() {
-  const navigate = useNavigate();
   const [params] = useSearchParams();
+  const { user } = useAuth();
+  const selected = params.get("conversation");
+  return <ChatView key={JSON.stringify([user?.id, selected])} selected={selected} />;
+}
+
+function ChatView({ selected }: { selected: string | null }) {
+  const navigate = useNavigate();
 
   const chat = useProjectChat();
   const {
@@ -71,47 +79,37 @@ export function CopilotPage() {
     toasts,
     toast,
     handlers,
-    openProject,
     openConversationById,
   } = chat;
 
-  /* Mở conversation từ URL (?conversation=...). */
   useEffect(() => {
-    const cid = params.get("conversation");
-    if (!cid) return;
-    let cancelled = false;
-    void (async () => {
-      await openConversationById(cid);
-      if (cancelled) return;
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- chạy khi URL đổi
-  }, [params]);
+    if (selected) void openConversationById(selected);
+  }, [selected, openConversationById]);
 
-  /**
-   * Mở 1 dòng lịch sử chat.
-   *
-   * - `scope = "project"` → mở chat của dự án đó.
-   * - `scope = "task"`    → chat theo task đã được gộp vào chat dự án.
-   */
-  async function handleOpenHistory(item: ChatHistoryItemDto) {
-    if (item.scope === "project" && item.project?.id) {
-      await openProject(item.project.id);
-      return;
+  // The create dialog opens a new conversation without changing the URL.
+  useEffect(() => {
+    if (conversationId && conversationId !== selected) {
+      navigate(`/copilot?conversation=${encodeURIComponent(conversationId)}`, { replace: true });
     }
+  }, [conversationId, selected, navigate]);
+
+  const workspace = !selected && !conversationId;
+
+  function handleOpenHistory(item: ChatHistoryItemDto) {
     if (item.scope === "task" && item.task?.id) {
       toast.info("The task chat was merged into the project chat.");
       return;
     }
-    await openConversationById(item.conversation_id);
+    navigate(`/copilot?conversation=${encodeURIComponent(item.conversation_id)}`);
   }
 
   return (
-    <div className="aic">
+    <div className={workspace ? "aic workspace-mode" : "aic"}>
       {/* ============ Cột trái ============ */}
       <ChatHistoryPanel
+        onWorkspace={() => navigate("/copilot")}
+        workspaceActive={workspace}
+        emptyMessage="Chưa có cuộc trò chuyện dự án phù hợp."
         activeId={conversationId}
         onOpen={(item) => void handleOpenHistory(item)}
         onImportFile={() => navigate("/projects/import")}
@@ -121,6 +119,7 @@ export function CopilotPage() {
       />
 
       {/* ============ Cột giữa ============ */}
+      {workspace ? <WorkspaceChat /> : <>
       <ChatFrame
         projectName={project?.name ?? "AI chat"}
         screenState={screenState}
@@ -184,6 +183,8 @@ export function CopilotPage() {
         onDeleteSubtask={handlers.onDeleteSubtask}
         onToggleTaskDone={handlers.onToggleTaskDone}
       />
+
+      </>}
 
       {/* ============ Cảnh báo lỗi xếp lịch ============ */}
       {scheduleError && (

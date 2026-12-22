@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { aiFetch, getScheduleSlot, updateScheduleSlot } from "../../lib/api-client";
+import { aiFetch, extractOverlaps, getScheduleSlot, isSlotOverlapError, updateScheduleSlot } from "../../lib/api-client";
 import { applyReviewedChanges, type Change, type Period, type Outcome, type Review } from "./review-logic";
 import { labels, proposedPeriods, type Vote, type WorkPeriod } from "./review-memory";
 import { localTime, type Answer } from "./workspace-logic";
@@ -14,6 +14,23 @@ function cause({ item }: Change) {
   if (item.reason === "missed") return "Đã qua giờ, chưa bắt đầu";
   if (item.reason === "absence") return "Trùng khoảng nghỉ";
   return "Trùng lịch với " + (item.conflict || "một lịch khác");
+}
+
+function saveWarning(result: Outcome, review: Review) {
+  switch (result.problem) {
+    case "conflict": {
+      const title = review.changes.find(c => c.item.slot_id === result.slotId)?.item.title;
+      const label = title ? "“" + title + "”" : "việc này";
+      if (!isSlotOverlapError(result.error)) return "Không thể dời " + label + ". Hãy xem lại lịch.";
+      const names = extractOverlaps(result.error.details).map(slot => slot.taskTitle)
+        .filter(name => typeof name === "string" && name.trim());
+      const other = names.length ? [...new Set(names)].join(", ") : "một lịch khác";
+      return "Chưa dời " + label + " vì trùng với " + other + ". Hãy xem lại đề xuất để chọn giờ khác.";
+    }
+    case "stale": return "Lịch đã thay đổi. Hãy xem lại đề xuất mới trước khi tiếp tục.";
+    case "unverified": return "Chưa xác minh được lần lưu cuối. Kiểm tra lịch trước khi thử lại.";
+    case "unavailable": return "Không thể kiểm tra lịch. Đã dừng các thay đổi còn lại.";
+  }
 }
 
 interface Props {
@@ -111,11 +128,7 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
     {outcome && <div role="status" className="ws-outcome">
       <p>Đã xác minh {outcome.saved.length}/{chosen.length} việc được dời.</p>
       {remembered && learn && <small>Đã ghi nhận buổi bạn chọn cho lần đề xuất sau.</small>}
-      {outcome.problem && <p className="ws-warning">{outcome.problem === "stale"
-        ? "Lịch đã thay đổi. Hãy xem lại đề xuất mới trước khi tiếp tục."
-        : outcome.problem === "unverified"
-          ? "Chưa xác minh được lần lưu cuối. Kiểm tra lịch trước khi thử lại."
-          : "Không thể kiểm tra lịch. Đã dừng các thay đổi còn lại."}</p>}
+      {outcome.problem && <p className="ws-warning">{saveWarning(outcome, review)}</p>}
       <Link to="/schedule">Mở lịch làm việc ↗</Link>
       {active && outcome.problem && <button type="button" onClick={onRefresh}>Xem lại đề xuất</button>}
     </div>}

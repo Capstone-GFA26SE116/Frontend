@@ -1,4 +1,4 @@
-import type { ApiResult, ScheduleSlotDto, UpdateScheduleSlotRequest } from "../../lib/api-client";
+import type { ApiErr, ApiResult, ScheduleSlotDto, UpdateScheduleSlotRequest } from "../../lib/api-client";
 
 export type Period = { start: string; end: string };
 export interface Change {
@@ -30,10 +30,10 @@ interface ReviewApi {
   update: (id: string, body: UpdateScheduleSlotRequest) => Promise<ApiResult<ScheduleSlotDto>>;
 }
 
-export interface Outcome {
-  saved: string[];
-  problem?: "stale" | "unavailable" | "unverified";
-}
+export type Outcome = { saved: string[] } & (
+  | { problem?: "stale" | "unavailable" | "unverified" }
+  | { problem: "conflict"; slotId: string; error: ApiErr }
+);
 
 const sameTime = (a: string, b: string) => Date.parse(a) === Date.parse(b);
 function samePeriod(a: Period, b: Period) {
@@ -105,6 +105,11 @@ export async function applyReviewedChanges(
         originalStartTime: slot.originalStartTime, isManualOverride: slot.isManualOverride,
         kbiasUsed: slot.kbiasUsed, explanation: slot.explanation, status: "Approved",
       });
+      // The server checks overlaps again at write time. A conflict rejects
+      // this move, while the preceding verified moves have already committed.
+      if (!updated.ok && updated.status === 409) {
+        return { saved, problem: "conflict", slotId: slot.id, error: updated };
+      }
       if (!updated.ok) return { saved, problem: "unverified" };
       const check = await api.get(slot.id);
       if (!check.ok || !matches(check.data, change, proposed) || check.data.status !== "Approved") {

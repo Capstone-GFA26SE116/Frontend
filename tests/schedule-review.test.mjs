@@ -82,6 +82,19 @@ test("a missed booking can be restored and verified as Approved", async () => {
   assert.equal(f.slots.one.status, "Approved");
 });
 
+test("a conflict at write time identifies the failed move and preserves verified moves", async () => {
+  const error = { ok: false, status: 409, errorCode: "SLOT_OVERLAP",
+    details: { overlaps: [{ slotId: "blocker", taskTitle: "Họp nhóm" }] } };
+  for (const failed of ["one", "two"]) {
+    const f = fixture();
+    const update = f.api.update;
+    f.api.update = async (id, body) => id === failed ? error : update(id, body);
+    const saved = failed === "one" ? [] : ["one"];
+    assert.deepEqual(await f.run(), { saved, problem: "conflict", slotId: failed, error });
+    assert.deepEqual(f.writes, saved);
+  }
+});
+
 test("no writes for a changed duration, no fit, or an expired deadline", async () => {
   for (const edit of [c => { c.proposed.end = c.item.deadline; },
     c => { c.proposed = null; }, c => { c.item.deadline = c.item.current.end; }]) {

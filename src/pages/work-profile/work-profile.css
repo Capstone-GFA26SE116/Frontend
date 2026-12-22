@@ -828,3 +828,28 @@
   .wp-spin { animation: none; }
   .wp-bar__fill, .wp-hourcell__fill { transition: none; }
 }
+
+.wp-preferences {
+  margin-bottom: 1.5rem;
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.wp-preferences .wp-card__head { flex-wrap: wrap; gap: .5rem; }
+.wp-preferences :is(a, button) { color: var(--wp-primary-soft); cursor: pointer; }
+.wp-preferences :is(a, button):hover { text-decoration: underline; }
+.wp-preferences__periods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: .75rem;
+  margin: 1rem 0;
+}
+.wp-preferences__periods > div {
+  display: grid;
+  gap: .25rem;
+  border: 1px solid var(--wp-hairline);
+  padding: .875rem 1rem;
+  border-radius: var(--wp-r-md);
+}
+.wp-preferences__periods strong { color: var(--wp-ink); }
+.wp-preferences__periods span { color: var(--wp-primary-soft); }
+.wp-preferences__periods small { font-size: .8125rem; }

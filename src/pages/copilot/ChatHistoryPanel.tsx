@@ -41,6 +41,8 @@ const GROUP_LABEL: Record<HistoryGroup, string> = {
 };
 
 export interface ChatHistoryPanelProps {
+  onWorkspace?: () => void;
+  workspaceActive?: boolean;
   /** Conversation đang mở — dòng này hiện đậm. */
   activeId: string | null;
   /** Mở 1 cuộc chat. */
@@ -72,6 +74,8 @@ export interface ChatHistoryPanelProps {
 }
 
 export function ChatHistoryPanel({
+  onWorkspace,
+  workspaceActive,
   activeId,
   onOpen,
   onImportFile,
@@ -219,6 +223,13 @@ export function ChatHistoryPanel({
 
   return (
     <aside className="aic-left" aria-label="Chat history">
+      {onWorkspace && (
+        <button type="button" className="workspace-entry" aria-pressed={workspaceActive}
+          disabled={workspaceActive} onClick={onWorkspace}>
+          <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+          Trợ lý cá nhân
+        </button>
+      )}
       {onCreateConversation && <div className="aic-left__foot pc-chat-new">
         <button type="button" className="aic-left__foot-btn aic-left__foot-btn--primary"
           onClick={onCreateConversation} disabled={creatingConversation}>

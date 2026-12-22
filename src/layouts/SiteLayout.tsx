@@ -216,10 +216,12 @@ export function SiteLayout() {
           </div>
 
           <div className="site-header-right">
-            <div className="site-ai-pill" title="AI Engine is ready">
-              <span className="site-ai-pill-dot" />
-              <span className="site-ai-pill-text">AI Ready</span>
-            </div>
+            {isAuthenticated && (
+              <NavLink to="/copilot" className="site-ai-pill site-assistant" aria-label="Trợ lý cá nhân">
+                <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
+                <span className="site-ai-pill-text">Assistant</span>
+              </NavLink>
+            )}
 
             {isAuthenticated ? (
               <>

@@ -1857,12 +1857,14 @@ export async function createScheduleSlot(
  */
 export async function getScheduleSlot(
   slotId: string,
+  signal?: AbortSignal,
 ): Promise<ApiResult<ScheduleSlotDto>> {
   if (!slotId) {
     return { ok: false, status: 0, error: "Slot id is required" };
   }
-  return get<ScheduleSlotDto>(
+  return apiFetch<ScheduleSlotDto>(
     `/api/schedule-slots/${encodeURIComponent(slotId)}`,
+    { method: "GET", signal, cache: "no-store" },
   );
 }
 
@@ -1873,13 +1875,14 @@ export async function getScheduleSlot(
 export async function updateScheduleSlot(
   slotId: string,
   body: UpdateScheduleSlotRequest,
+  signal?: AbortSignal,
 ): Promise<ApiResult<ScheduleSlotDto>> {
   if (!slotId) {
     return { ok: false, status: 0, error: "Slot id is required" };
   }
-  return put<ScheduleSlotDto>(
+  return apiFetch<ScheduleSlotDto>(
     `/api/schedule-slots/${encodeURIComponent(slotId)}`,
-    body,
+    { method: "PUT", body: JSON.stringify(body), signal },
   );
 }
 
@@ -5058,3 +5061,10 @@ export async function downloadProjectDocument(
   return { ok: true, data: undefined };
 }
 
+// Shared by Work Profile and the workspace assistant. Reads must bypass the browser cache.
+export function reviewMemoryApi<T>(signal: AbortSignal, change?: object) {
+  return apiFetch<T>("/api/me/review-memory", {
+    signal, cache: "no-store",
+    ...(change ? { method: "POST", body: JSON.stringify(change) } : { method: "GET" }),
+  });
+}

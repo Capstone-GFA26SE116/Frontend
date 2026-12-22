@@ -5061,3 +5061,10 @@ export async function downloadProjectDocument(
   return { ok: true, data: undefined };
 }
 
+// Shared by Work Profile and the workspace assistant. Reads must bypass the browser cache.
+export function reviewMemoryApi<T>(signal: AbortSignal, change?: object) {
+  return apiFetch<T>("/api/me/review-memory", {
+    signal, cache: "no-store",
+    ...(change ? { method: "POST", body: JSON.stringify(change) } : { method: "GET" }),
+  });
+}

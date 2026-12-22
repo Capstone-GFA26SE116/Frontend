@@ -4,7 +4,8 @@ import { aiFetch } from "../../lib/api-client";
 import { duration, historyForChat, localTime, type Answer, type Exchange, type Workload } from "./workspace-logic";
 import { ScheduleReview } from "./ScheduleReview";
 import { ReviewMemory } from "./ReviewMemory";
-import { readMemory, writeMemory, withFeedback, limit, type Vote } from "./review-memory";
+import { withFeedback } from "./review-memory";
+import { useReviewMemory } from "./useReviewMemory";
 import "./workspace.css";
 
 const examples = [
@@ -89,26 +90,10 @@ function ScheduleHint({ onReview }: { onReview: () => void }) {
 }
 
 export function WorkspaceChat({ userId }: { userId?: string }) {
-  const [votes, setVotes] = useState(() => readMemory(userId));
-  const [memoryError, setMemoryError] = useState(false);
-
-  function changeMemory(next: Vote[] | null) {
-    if (!userId || !writeMemory(userId, next)) {
-      setMemoryError(true);
-      return false;
-    }
-    setVotes(next);
-    setMemoryError(false);
-    return true;
-  }
-
-  function learn(feedback: Vote[]) {
-    const previous = readMemory(userId);
-    if (!previous) {
-      setVotes(null);
-      return false;
-    }
-    return changeMemory([...previous, ...feedback].slice(-limit));
+  const memory = useReviewMemory(userId);
+  async function currentRequest(request: string) {
+    const current = await memory.reload();
+    return withFeedback(request, current?.enabled ? current.votes : null);
   }
 
   const [turns, setTurns] = useState<Exchange[]>([]);
@@ -131,20 +116,18 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
 
   async function send(question: Question) {
     const text = question.text.trim();
-    if (!text || current.current || saving) return;
+    if (!text || current.current || saving || memory.saving) return;
     const controller = new AbortController();
     current.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 35000);
     setPending(question);
     setFailure(null);
-    const memory = readMemory(userId);
-    setVotes(memory);
     const request = JSON.stringify({ text, selected_id: question.selected_id, language: "vi",
       workspace: true, history: historyForChat(turns) });
     const res = await aiFetch<Answer>("/assistant/turn", {
       method: "POST",
       signal: controller.signal,
-      body: withFeedback(request, memory),
+      body: await currentRequest(request),
     });
     window.clearTimeout(timeout);
     current.current = null;
@@ -167,14 +150,13 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
   return <section className="ws-chat" aria-label="Trợ lý cá nhân">
     <header>
       <div><strong>Trợ lý cá nhân</strong><small>Tất cả dự án · Chỉ đổi lịch khi bạn xác nhận</small></div>
-      {!!turns.length && <button disabled={!!pending || saving} onClick={() => { setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
-      <button type="button" className="ws-scan" disabled={!!pending || saving}
+      {!!turns.length && <button disabled={!!pending || saving || memory.saving} onClick={() => { setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
+      <button type="button" className="ws-scan" disabled={!!pending || saving || memory.saving}
         onClick={() => void send({ text: scanQuestion })}>Rà soát lịch</button>
       <Link to="/schedule">Lịch làm việc ↗</Link>
     </header>
     <div className="ws-scroll" ref={scroll}>
-      {userId && <ReviewMemory votes={votes} busy={!!pending || saving} failed={memoryError}
-        change={changeMemory} />}
+      {userId && <ReviewMemory memory={memory} busy={!!pending || saving} />}
       {!turns.length && !pending && <div className="ws-start">
         <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
         <h1>Bạn muốn sắp xếp công việc thế nào?</h1>
@@ -191,9 +173,9 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
             <p className="ws-mine">{question}</p>
             <p className="ws-reply">{answer.reply}</p>
             {answer.workload && <Breakdown report={answer.workload} />}
-            {answer.review && <ScheduleReview review={answer.review} request={() => withFeedback(request, readMemory(userId))}
-              active={index === turns.length - 1 && !pending}
-              learn={votes ? learn : undefined}
+            {answer.review && <ScheduleReview review={answer.review} request={() => currentRequest(request)}
+              active={index === turns.length - 1 && !pending && !memory.saving}
+              learn={memory.state?.enabled ? votes => memory.change("append", votes) : undefined}
               onBusy={setSaving} onRefresh={() => void send({text: question})} />}
             {index === turns.length - 1 && !pending && !saving && <div className="ws-options">
               {answer.options.map(o => <button key={o.id} onClick={() => void send({ text: question, selected_id: o.id, label: o.title })}>{o.title}</button>)}
@@ -206,7 +188,7 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
     </div>
     <form onSubmit={e => { e.preventDefault(); void send({ text: input }); }}>
       <div>
-        <textarea ref={editor} rows={1} maxLength={500} disabled={!!pending || saving}
+        <textarea ref={editor} rows={1} maxLength={500} disabled={!!pending || saving || memory.saving}
           aria-label="Câu hỏi" placeholder="Hỏi về lịch hoặc công việc…" value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => {
@@ -215,7 +197,7 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
               e.currentTarget.form?.requestSubmit();
             }
           }} />
-        <button aria-label="Gửi" disabled={!input.trim() || !!pending || saving}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        <button aria-label="Gửi" disabled={!input.trim() || !!pending || saving || memory.saving}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
       </div>
       <small>Cuộc trò chuyện chỉ được giữ khi bạn ở màn hình này.</small>
     </form>

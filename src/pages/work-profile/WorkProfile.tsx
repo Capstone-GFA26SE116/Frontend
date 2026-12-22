@@ -10,6 +10,8 @@ import {
   type WorkProfilePeriod,
   type WorkProfileSchedulingSource,
 } from "../../lib/api-client";
+import { useAuth } from "../../auth/useAuth";
+import { ReviewPreferences } from "./ReviewPreferences";
 import "./work-profile.css";
 
 /* ===========================================================
@@ -152,6 +154,7 @@ function hourSourceLabel(
 /* ---------------- Component ---------------- */
 
 export function WorkProfilePage() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   /** days chỉ nhận 30 hoặc 90 (mặc định 90). */
@@ -314,6 +317,8 @@ export function WorkProfilePage() {
             </span>
           )}
         </header>
+
+        {user?.id && <ReviewPreferences key={user.id} userId={user.id} />}
 
         {/* ============ Toolbar: days + domain filter ============ */}
         <div className="wp-toolbar">

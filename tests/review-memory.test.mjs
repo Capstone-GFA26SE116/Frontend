@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { periodOf, proposedPeriods, readMemory, writeMemory, tally, withFeedback } from "../src/pages/copilot/review-memory.ts";
+import { validMemory, memoryRequest, periodOf, proposedPeriods, readMemory, writeMemory, tally, withFeedback } from "../src/pages/copilot/review-memory.ts";
 
 test("period is based on the profile clock, including overnight hours", () => {
   const hours = ["05","06","11","12","17","18","23"];
@@ -51,4 +51,25 @@ test("unavailable local storage does not prevent a review", t => {
   t.after(()=>delete globalThis.localStorage);
   assert.equal(readMemory("a"),null);
   assert.equal(writeMemory("a",[]),false);
+});
+
+test("server snapshots must belong to this account and respect the memory limit", () => {
+  const vote = {period:"night", accepted:true};
+  const state = {userId:"a", version:"revision", enabled:true, votes:[vote]};
+  assert.equal(validMemory(state,"a"),true);
+  assert.equal(validMemory(state,"b"),false);
+  assert.equal(validMemory({...state,version:null},"a"),false);
+  assert.equal(validMemory({...state,enabled:false},"a"),false);
+  assert.equal(validMemory({...state,votes:Array(21).fill(vote)},"a"),false);
+  assert.equal(validMemory({...state,votes:[{period:"day",accepted:true}]},"a"),false);
+  assert.equal(validMemory({...state,version:null,enabled:false,votes:[]},"a"),true);
+});
+
+test("updates carry the account and revision but no task text or calendar IDs", () => {
+  const state = {userId:"a",version:"r1",enabled:true,votes:[{period:"night",accepted:false}]};
+  const vote = {period:"afternoon",accepted:true,slot_id:"123",title:"private"};
+  assert.deepEqual(memoryRequest(state,"append",[vote]), {
+    expectedUserId:"a",version:"r1",action:"append",votes:[{period:"afternoon",accepted:true}],
+  });
+  assert.deepEqual(memoryRequest(state,"disable").votes,[]);
 });

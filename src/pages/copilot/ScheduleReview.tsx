@@ -34,9 +34,9 @@ function saveWarning(result: Outcome, review: Review) {
 }
 
 interface Props {
-  learn?: (feedback: Vote[]) => boolean;
+  learn?: (feedback: Vote[]) => Promise<boolean>;
   review: Review;
-  request: () => string;
+  request: () => Promise<string>;
   active: boolean;
   onBusy: (busy: boolean) => void;
   onRefresh: () => void;
@@ -47,7 +47,7 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [avoided, setAvoided] = useState<WorkPeriod[]>([]);
-  const [remembered, setRemembered] = useState(false);
+  const [remembered, setRemembered] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const lock = useRef<AbortController | null>(null);
   useEffect(() => () => lock.current?.abort(), []);
@@ -67,7 +67,7 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
         {
           refresh: async () => {
             const response = await aiFetch<Answer>("/assistant/turn", {
-              method: "POST", body: request(), signal: controller.signal,
+              method: "POST", body: await request(), signal: controller.signal,
             });
             return response.ok ? response.data.review : undefined;
           },
@@ -78,7 +78,7 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
       );
       setOutcome(result);
       const periods = proposedPeriods(review.changes, result.saved);
-      if (learn && periods.length) setRemembered(learn(periods.map(period => ({period, accepted: true}))));
+      if (learn && periods.length) setRemembered(await learn(periods.map(period => ({period, accepted: true}))));
     } finally {
       window.clearTimeout(timeout);
       lock.current = null;
@@ -120,11 +120,16 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
     {cancelled && <p>Đã giữ nguyên lịch.</p>}
     {cancelled && active && learn && <div className="ws-options">
       {proposedPeriods(review.changes).map(period =>
-        <button key={period} type="button" disabled={avoided.includes(period)} onClick={() => {
-          if (learn([{period, accepted: false}])) setAvoided([...avoided, period]);
+        <button key={period} type="button" disabled={avoided.includes(period)} onClick={async () => {
+          const saved = await learn([{period, accepted: false}]);
+          setRemembered(saved);
+          if (saved) setAvoided(prev => [...prev, period]);
         }}>{avoided.includes(period) ? "Đã ghi nhận" : "Không phù hợp"} · Buổi {labels[period]}</button>)}
       {!!avoided.length && <button type="button" onClick={onRefresh}>Đề xuất lại</button>}
     </div>}
+    {remembered === false && <p role="alert" className="ws-warning">
+      Chưa xác minh được phản hồi về buổi làm việc. Kiểm tra mục Ghi nhớ giờ dời lịch trước khi gửi lại.
+    </p>}
     {outcome && <div role="status" className="ws-outcome">
       <p>Đã xác minh {outcome.saved.length}/{chosen.length} việc được dời.</p>
       {remembered && learn && <small>Đã ghi nhận buổi bạn chọn cho lần đề xuất sau.</small>}

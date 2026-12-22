@@ -57,3 +57,33 @@
   .ws-start { padding: 0; }
   .ws-chat textarea { font-size: 16px; }
 }
+
+.ws-chat .ws-scan { border: 1px solid var(--aic-border); border-radius: 8px; padding: 7px 12px; }
+.ws-review > strong { font-size: 16px; }
+.ws-change { display: flex; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--aic-border); }
+.ws-change input { flex-shrink: 0; width: 17px; height: 17px; margin: 2px 0 0; accent-color: var(--aic-primary); }
+.ws-change > span { min-width: 0; }
+.ws-times { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.ws-times b, .ws-saved { color: var(--aic-primary-soft); }
+.ws-saved { font-size: 12px; }
+.ws-actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding-top: 16px; }
+.ws-actions button:first-child { background: var(--aic-primary); color: var(--aic-on-primary); border-radius: 8px; padding: 9px 14px; font-weight: 600; }
+.ws-outcome a, .ws-outcome button { display: inline-block; margin: 10px 16px 0 0; }
+@media (max-width: 760px) {
+  .ws-chat header { flex-wrap: wrap; gap: 8px 12px; }
+  .ws-chat header > div { flex-basis: 100%; }
+  .ws-chat .ws-scan { padding: 4px 6px; }
+}
+.ws-chat .ws-hint {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  flex-wrap: wrap; margin-top: 20px; padding: 14px 16px; width: 100%;
+  background: var(--aic-primary-wash); border-radius: 10px; text-align: left;
+}
+.ws-hint strong { color: var(--aic-ink); font-weight: 500; }
+.ws-memory { width: min(100%, 760px); margin: 0 auto 16px; color: var(--aic-body); font-size: 13px; line-height: 1.5; }
+.ws-memory summary { cursor: pointer; width: fit-content; }
+.ws-memory p, .ws-memory button { margin-top: 10px; }
+.ws-memory [role=alert] { color: var(--aic-warn); }
+.ws-periods { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
+.ws-periods div { background: var(--aic-soft); border: 1px solid var(--aic-border); border-radius: 8px; padding: 10px; }
+.ws-periods b { font-weight: 500; color: var(--aic-ink); }

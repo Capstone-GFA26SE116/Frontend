@@ -39,6 +39,7 @@ export function CopilotPage() {
 }
 
 function ChatView({ selected }: { selected: string | null }) {
+  const { user } = useAuth();
   const navigate = useNavigate();
 
   const chat = useProjectChat();
@@ -119,7 +120,7 @@ function ChatView({ selected }: { selected: string | null }) {
       />
 
       {/* ============ Cột giữa ============ */}
-      {workspace ? <WorkspaceChat /> : <>
+      {workspace ? <WorkspaceChat userId={user?.id} /> : <>
       <ChatFrame
         projectName={project?.name ?? "AI chat"}
         screenState={screenState}

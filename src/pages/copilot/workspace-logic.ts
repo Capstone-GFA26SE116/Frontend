@@ -20,6 +20,7 @@ export interface Workload {
 }
 
 export interface Answer {
+  review?: import("./review-logic").Review;
   kind: string;
   reply: string;
   options: { id: string; title: string }[];
@@ -28,6 +29,7 @@ export interface Answer {
 }
 
 export interface Exchange {
+  request: string;
   question: string;
   answer: Answer;
 }

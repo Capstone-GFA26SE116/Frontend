@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { aiFetch } from "../../lib/api-client";
 import { duration, historyForChat, localTime, type Answer, type Exchange, type Workload } from "./workspace-logic";
+import { ScheduleReview } from "./ScheduleReview";
+import { ReviewMemory } from "./ReviewMemory";
+import { readMemory, writeMemory, withFeedback, limit, type Vote } from "./review-memory";
 import "./workspace.css";
 
 const examples = [
@@ -62,8 +65,54 @@ function Breakdown({ report: r }: { report: Workload }) {
 
 type Question = { text: string; selected_id?: string; label?: string };
 
-export function WorkspaceChat() {
+const scanQuestion = "Rà soát lịch và đề xuất đổi giờ";
+
+function ScheduleHint({ onReview }: { onReview: () => void }) {
+  const [hint, setHint] = useState<{ conflicts: number; missed: number } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void aiFetch<{ conflicts: number; missed: number }>("/assistant/schedule-hint", {
+      signal: controller.signal, cache: "no-store",
+    }).then(response => {
+      if (response.ok && !controller.signal.aborted) setHint(response.data);
+    });
+    return () => controller.abort();
+  }, []);
+  if (!hint || !(hint.conflicts || hint.missed)) return null;
+  const labels = [
+    hint.conflicts && hint.conflicts + " việc trùng lịch",
+    hint.missed && hint.missed + " việc đã qua giờ",
+  ].filter(Boolean);
+  return <button type="button" className="ws-hint" onClick={onReview}>
+    <strong>{labels.join(" · ")}</strong><span>Xem đề xuất dời lịch →</span>
+  </button>;
+}
+
+export function WorkspaceChat({ userId }: { userId?: string }) {
+  const [votes, setVotes] = useState(() => readMemory(userId));
+  const [memoryError, setMemoryError] = useState(false);
+
+  function changeMemory(next: Vote[] | null) {
+    if (!userId || !writeMemory(userId, next)) {
+      setMemoryError(true);
+      return false;
+    }
+    setVotes(next);
+    setMemoryError(false);
+    return true;
+  }
+
+  function learn(feedback: Vote[]) {
+    const previous = readMemory(userId);
+    if (!previous) {
+      setVotes(null);
+      return false;
+    }
+    return changeMemory([...previous, ...feedback].slice(-limit));
+  }
+
   const [turns, setTurns] = useState<Exchange[]>([]);
+  const [saving, setSaving] = useState(false);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Question | null>(null);
   const [failure, setFailure] = useState<{ question: Question; message: string } | null>(null);
@@ -82,17 +131,20 @@ export function WorkspaceChat() {
 
   async function send(question: Question) {
     const text = question.text.trim();
-    if (!text || current.current) return;
+    if (!text || current.current || saving) return;
     const controller = new AbortController();
     current.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 35000);
     setPending(question);
     setFailure(null);
+    const memory = readMemory(userId);
+    setVotes(memory);
+    const request = JSON.stringify({ text, selected_id: question.selected_id, language: "vi",
+      workspace: true, history: historyForChat(turns) });
     const res = await aiFetch<Answer>("/assistant/turn", {
       method: "POST",
       signal: controller.signal,
-      body: JSON.stringify({ text, selected_id: question.selected_id, language: "vi", workspace: true,
-        history: historyForChat(turns) }),
+      body: withFeedback(request, memory),
     });
     window.clearTimeout(timeout);
     current.current = null;
@@ -106,7 +158,7 @@ export function WorkspaceChat() {
     } else if (res.data.kind === "confirm") {
       setFailure({ question, message: "Hãy mở Lịch làm việc để thực hiện thay đổi. Chưa có thao tác nào được áp dụng." });
     } else {
-      setTurns(prev => [...prev, { question: question.label || text, answer: res.data }]);
+      setTurns(prev => [...prev, { question: question.label || text, request, answer: res.data }]);
       if (input.trim() === text) setInput("");
     }
     requestAnimationFrame(() => editor.current?.focus());
@@ -114,27 +166,36 @@ export function WorkspaceChat() {
 
   return <section className="ws-chat" aria-label="Trợ lý cá nhân">
     <header>
-      <div><strong>Trợ lý cá nhân</strong><small>Tất cả dự án · Chỉ xem và tính thử</small></div>
-      {!!turns.length && <button disabled={!!pending} onClick={() => { setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
+      <div><strong>Trợ lý cá nhân</strong><small>Tất cả dự án · Chỉ đổi lịch khi bạn xác nhận</small></div>
+      {!!turns.length && <button disabled={!!pending || saving} onClick={() => { setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
+      <button type="button" className="ws-scan" disabled={!!pending || saving}
+        onClick={() => void send({ text: scanQuestion })}>Rà soát lịch</button>
       <Link to="/schedule">Lịch làm việc ↗</Link>
     </header>
     <div className="ws-scroll" ref={scroll}>
+      {userId && <ReviewMemory votes={votes} busy={!!pending || saving} failed={memoryError}
+        change={changeMemory} />}
       {!turns.length && !pending && <div className="ws-start">
         <span className="material-symbols-outlined" aria-hidden="true">auto_awesome</span>
         <h1>Bạn muốn sắp xếp công việc thế nào?</h1>
         <p>Hỏi về lịch, hạn công việc và thời gian còn trống giữa các dự án.</p>
+        <ScheduleHint onReview={() => void send({ text: scanQuestion })} />
         <div className="ws-prompts">{examples.map(([icon, text]) =>
           <button key={icon} onClick={() => void send({ text })}>
             <span className="material-symbols-outlined" aria-hidden="true">{icon}</span>{text}
           </button>)}</div>
       </div>}
       <div className="ws-thread" role="log" aria-live="polite">
-        {turns.map(({ question, answer }, index) =>
+        {turns.map(({ question, request, answer }, index) =>
           <article key={index}>
             <p className="ws-mine">{question}</p>
             <p className="ws-reply">{answer.reply}</p>
             {answer.workload && <Breakdown report={answer.workload} />}
-            {index === turns.length - 1 && !pending && <div className="ws-options">
+            {answer.review && <ScheduleReview review={answer.review} request={() => withFeedback(request, readMemory(userId))}
+              active={index === turns.length - 1 && !pending}
+              learn={votes ? learn : undefined}
+              onBusy={setSaving} onRefresh={() => void send({text: question})} />}
+            {index === turns.length - 1 && !pending && !saving && <div className="ws-options">
               {answer.options.map(o => <button key={o.id} onClick={() => void send({ text: question, selected_id: o.id, label: o.title })}>{o.title}</button>)}
               {answer.suggestions.map(text => <button key={text} onClick={() => void send({ text })}>{text}</button>)}
             </div>}
@@ -145,7 +206,7 @@ export function WorkspaceChat() {
     </div>
     <form onSubmit={e => { e.preventDefault(); void send({ text: input }); }}>
       <div>
-        <textarea ref={editor} rows={1} maxLength={500} disabled={!!pending}
+        <textarea ref={editor} rows={1} maxLength={500} disabled={!!pending || saving}
           aria-label="Câu hỏi" placeholder="Hỏi về lịch hoặc công việc…" value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => {
@@ -154,7 +215,7 @@ export function WorkspaceChat() {
               e.currentTarget.form?.requestSubmit();
             }
           }} />
-        <button aria-label="Gửi" disabled={!input.trim() || !!pending}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        <button aria-label="Gửi" disabled={!input.trim() || !!pending || saving}><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
       </div>
       <small>Cuộc trò chuyện chỉ được giữ khi bạn ở màn hình này.</small>
     </form>

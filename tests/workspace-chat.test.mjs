@@ -25,3 +25,31 @@ test("history is limited to three complete pairs, excluding structured private d
   turns.forEach(t => { t.answer.reply = "a".repeat(750); });
   assert.equal(historyForChat(turns).length, 4);
 });
+
+import { assistantFailure, validAnswer } from "../src/pages/copilot/workspace-logic.ts";
+
+test("separates auth, plan, quota, outage and timeout failures", () => {
+  assert.match(assistantFailure(401), /đăng nhập/);
+  assert.match(assistantFailure(403), /Gói/);
+  assert.match(assistantFailure(429), /giới hạn/);
+  for (const code of [502,503,504]) assert.match(assistantFailure(code), /tạm thời/);
+  assert.match(assistantFailure(undefined,true), /quá lâu/);
+  assert.match(assistantFailure(), /kết nối/);
+});
+
+test("empty or incomplete success bodies are retryable, never actionable", () => {
+  const good = {kind:"answer", reply:"ok", options:[], suggestions:[]};
+  assert.equal(validAnswer(good),true);
+  for (const value of [null, {}, {...good, options:[null]}, {...good, workload:{}},
+      {...good, review:{window_end:"2099-01-02",changes:[{}],protected:[]}}]) {
+    assert.equal(validAnswer(value),false);
+  }
+});
+
+test("checks nested workload and protected titles before display", () => {
+  const window = {start:"2026-12-24T08:00:00+07:00", end:"2026-12-24T17:00:00+07:00"};
+  const answer = {reply:"OK", options:[], suggestions:[], workload:{window, affected:[], priorities:[]}};
+  assert.equal(validAnswer(answer), true);
+  assert.equal(validAnswer({...answer, workload:{...answer.workload, affected:[{}]}}), false);
+  assert.equal(validAnswer({...answer, review:{window_end:window.end, changes:[], protected:[{}]}}), false);
+});

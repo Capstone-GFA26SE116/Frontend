@@ -66,3 +66,19 @@ export function memoryRequest(state: MemorySnapshot, action: MemoryAction, votes
   return { expectedUserId: state.userId, version: state.version, action,
     votes: votes.map(({period, accepted}) => ({period, accepted})) };
 }
+
+// Compare snapshots returned by the server. A new vote may also evict the
+// oldest vote for a different period when the rolling window is full.
+export function feedbackChanges(before: MemorySnapshot, after: MemorySnapshot) {
+  if (before.userId !== after.userId || !before.enabled || !after.enabled) return [];
+  return periods.flatMap(period => {
+    const from = tally(before.votes, period);
+    const to = tally(after.votes, period);
+    if (from.yes === to.yes && from.no === to.no) return [];
+    const title = "Buổi " + labels[period] + " · ";
+    return [title + (from.status !== to.status
+      ? from.status + " → " + to.status
+      : "Vẫn " + to.status.toLowerCase()) +
+      " (" + to.yes + " lần nhận, " + to.no + " lần tránh)."];
+  });
+}

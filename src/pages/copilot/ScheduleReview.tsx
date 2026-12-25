@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { aiFetch, extractOverlaps, getScheduleSlot, isSlotOverlapError, updateScheduleSlot } from "../../lib/api-client";
-import { applyReviewedChanges, type Change, type Period, type Outcome, type Review } from "./review-logic";
+import { applyReviewedChanges, type Change, type Outcome, type Review } from "./review-logic";
 import { labels, proposedPeriods, type Vote, type WorkPeriod } from "./review-memory";
-import { localTime, type Answer } from "./workspace-logic";
-
-function interval(period: Period) {
-  return localTime(period.start) + " – " + (period.start.slice(0, 10) === period.end.slice(0, 10)
-    ? period.end.slice(11, 16) : localTime(period.end));
-}
+import { interval, localTime, placementReasons, type Answer } from "./workspace-logic";
 
 function cause({ item }: Change) {
   if (item.reason === "missed") return "Đã qua giờ, chưa bắt đầu";
@@ -91,24 +86,31 @@ export function ScheduleReview({ review, request, active, onBusy, onRefresh, lea
   return <section className="ws-report ws-review" aria-label="Đề xuất dời lịch">
     <strong>Đề xuất dời lịch</strong>
     <small>Tìm giờ trống đến {localTime(review.window_end)}. Giữ nguyên thời lượng từng việc.</small>
-    {review.absence && <p>Chỉ dời những việc bạn chọn. Khoảng nghỉ sẽ không được thêm vào lịch.</p>}
+    {review.absence && <p>Bạn bận từ {interval(review.absence)}. Khoảng này chỉ dùng để tìm giờ mới, không thêm vào lịch.</p>}
     {review.changes.map(change => {
       const { item, proposed } = change;
       const saved = outcome?.saved.includes(item.slot_id);
-      return <label key={item.slot_id} className="ws-change">
-        {proposed && <input type="checkbox" disabled={!editable} checked={chosen.includes(item.slot_id)}
-          onChange={e => setChosen(e.target.checked ? [...chosen, item.slot_id] : chosen.filter(id => id !== item.slot_id))} />}
-        <span>
-          <strong>{item.title}</strong>
-          <small>{cause(change)}{item.deadline && " · Hạn " + localTime(item.deadline)}</small>
-          <span className="ws-times">{interval(item.current)}
-            {proposed && <b> → {interval(proposed)}</b>}
+      const reasons = placementReasons(change, review.window_end);
+      return <div key={item.slot_id} className="ws-move">
+        <label className="ws-change">
+          {proposed && <input type="checkbox" disabled={!editable} checked={chosen.includes(item.slot_id)}
+            onChange={e => setChosen(e.target.checked ? [...chosen, item.slot_id] : chosen.filter(id => id !== item.slot_id))} />}
+          <span>
+            <strong>{item.title}</strong>
+            <small>{cause(change)}{item.deadline && " · Hạn " + localTime(item.deadline)}</small>
+            <span className="ws-times">{interval(item.current)}
+              {proposed && <b> → {interval(proposed)}</b>}
+            </span>
+            {change.without_feedback && <small className="ws-saved">Đã điều chỉnh theo phản hồi của bạn. Nếu chọn giờ trống sớm nhất, việc này sẽ bắt đầu lúc {change.without_feedback.start.slice(11, 16)}.</small>}
+            {!proposed && <small className="ws-warning">Chưa tìm được giờ phù hợp. Giữ nguyên lịch cũ.</small>}
+            {saved && <b className="ws-saved">Đã dời và kiểm tra lại</b>}
           </span>
-          {change.without_feedback && <small className="ws-saved">Đã điều chỉnh theo phản hồi của bạn. Nếu chọn giờ trống sớm nhất, việc này sẽ bắt đầu lúc {change.without_feedback.start.slice(11, 16)}.</small>}
-          {!proposed && <small className="ws-warning">Chưa tìm được giờ phù hợp. Giữ nguyên lịch cũ.</small>}
-          {saved && <b className="ws-saved">Đã dời và kiểm tra lại</b>}
-        </span>
-      </label>;
+        </label>
+        {reasons.length > 0 && <details className="ws-why">
+          <summary>{proposed ? "Vì sao chọn giờ này?" : "Vì sao chưa xếp được?"}</summary>
+          <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
+        </details>}
+      </div>;
     })}
     {review.protected.length > 0 && <p className="ws-warning">Các lịch được giữ nguyên gồm {review.protected.join(" · ")}.</p>}
     {active && !outcome && !cancelled && movable && <div className="ws-actions">

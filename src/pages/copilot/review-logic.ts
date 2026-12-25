@@ -15,6 +15,14 @@ export interface Change {
   };
   proposed: Period | null;
   without_feedback?: Period | null;
+  evidence?: {
+    search_after: string;
+    buffer_minutes: number;
+    longest_short_gap: Period | null;
+    selected_gap: Period | null;
+    original_score?: number | null;
+    selected_score?: number | null;
+  } | null;
 }
 
 export interface Review {
@@ -54,19 +62,22 @@ function unchanged(change: Change, fresh: Review) {
 function matches(slot: ScheduleSlotDto, change: Change, period: Period) {
   const item = change.item;
   return slot?.id === item.slot_id && slot.taskId === item.task_id &&
-    (slot.subTaskId ?? null) === item.subtask_id && !slot.groupTaskId &&
+    (slot.subTaskId ?? null) === item.subtask_id && !slot.groupTaskId && !slot.groupSubTaskId &&
     sameTime(slot.startTime, period.start) && sameTime(slot.endTime, period.end);
 }
 
 // Validate the entire selection before the first PUT, even for a malformed preview.
-function validSelection(chosen: Change[]) {
+function validSelection(chosen: Change[], fresh: Review) {
+  if (new Set(fresh.changes.map(c => c.item.slot_id)).size !== fresh.changes.length) return false;
   const ids = new Set<string>();
   const spans: [number, number][] = [];
   for (const { item, proposed } of chosen) {
     if (!proposed || ids.has(item.slot_id)) return false;
     ids.add(item.slot_id);
     const start = Date.parse(proposed.start), end = Date.parse(proposed.end);
-    if (!(start > Date.now() && end > start) ||
+    if (!(start > Date.now() && end > start && start >= Date.parse(item.current.end)) ||
+        (fresh.window_end != null && !(end <= Date.parse(fresh.window_end))) ||
+        (fresh.absence && !(start >= Date.parse(fresh.absence.end))) ||
         end - start !== Date.parse(item.current.end) - Date.parse(item.current.start) ||
         (item.deadline != null && !(end <= Date.parse(item.deadline)))) return false;
     spans.push([start, end]);
@@ -86,18 +97,35 @@ export async function applyReviewedChanges(
   try {
     const fresh = await api.refresh();
     if (!fresh) return { saved, problem: "unavailable" };
-    if (!validSelection(chosen) || !chosen.every(c => unchanged(c, fresh))) return { saved, problem: "stale" };
-    for (const change of chosen) {
+    if (!validSelection(chosen, fresh) || !chosen.every(c => unchanged(c, fresh))) return { saved, problem: "stale" };
+    // Fail before the first PUT if a later item is already stale. Bound
+    // parallel reads, and recheck subsequent slots after the preceding writes.
+    async function inspect(change: Change) {
       const { item, proposed } = change;
-      if (signal.aborted || !proposed) return { saved, problem: "unavailable" };
+      if (signal.aborted || !proposed) return "unavailable";
       const old = await api.get(item.slot_id);
-      if (!old.ok || !old.data || signal.aborted) return { saved, problem: "unavailable" };
+      if (!old.ok || !old.data || signal.aborted) return "unavailable";
       const slot = old.data;
       if (!matches(slot, change, item.current) || slot.isManualOverride ||
         !["approved", "due", "missed"].includes(item.status) ||
         slot.status.toLowerCase() !== item.status || Date.parse(proposed.start) <= Date.now()) {
-        return { saved, problem: "stale" };
+        return "stale";
       }
+      return slot;
+    }
+
+    for (let i = 1; i < chosen.length; i += 4) {
+      const checks = await Promise.all(chosen.slice(i, i + 4).map(inspect));
+      for (const check of checks) {
+        if (typeof check === "string") return { saved, problem: check };
+      }
+    }
+    for (const change of chosen) {
+      const { proposed } = change;
+      if (!proposed) return { saved, problem: "stale" };
+      const slot = await inspect(change);
+      if (typeof slot === "string") return { saved, problem: slot };
+      if (signal.aborted) return { saved, problem: "unavailable" };
       writing = true;
       const updated = await api.update(slot.id, {
         subTaskId: slot.subTaskId, scheduleProposalId: slot.scheduleProposalId,

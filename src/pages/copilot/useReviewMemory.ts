@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reviewMemoryApi } from "../../lib/api-client";
-import { memoryRequest, readMemory, validMemory, writeMemory, type MemoryAction, type MemorySnapshot, type Vote } from "./review-memory";
+import { feedbackChanges, memoryRequest, readMemory, validMemory, writeMemory, type MemoryAction, type MemorySnapshot, type Vote } from "./review-memory";
 
 type ErrorKind = "offline" | "conflict" | "write" | "cleanup" | null;
 
 export function useReviewMemory(id?: string) {
   const [snapshot, setSnapshot] = useState<MemorySnapshot | null>(null);
   const [problem, setProblem] = useState<ErrorKind>(null);
+  const [receipt, setReceipt] = useState<{ version: string | null; lines: string[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const sequence = useRef(0);
@@ -16,9 +17,9 @@ export function useReviewMemory(id?: string) {
   const reload = useCallback(async (): Promise<MemorySnapshot | null> => {
     if (!id || writing.current) return null;
     const generation = invalidate();
-    const result = await reviewMemoryApi<MemorySnapshot>(AbortSignal.timeout(4000));
+    const result = await reviewMemoryApi<MemorySnapshot>(AbortSignal.timeout(4000)).catch(() => null);
     if (generation !== sequence.current) return null;
-    if (!result.ok || !validMemory(result.data, id)) {
+    if (!result?.ok || !validMemory(result.data, id)) {
       setSnapshot(null);
       setProblem("offline");
       return null;
@@ -53,10 +54,19 @@ export function useReviewMemory(id?: string) {
         setProblem(!result.ok && result.status === 409 ? "conflict" : "write");
         return false;
       }
+      setReceipt(action === "append" ? {
+        version: result.data.version, lines: feedbackChanges(state, result.data),
+      } : null);
       setSnapshot(result.data);
       const clearLocal = action === "disable" || (action === "enable" && votes.length > 0);
       setProblem(clearLocal && readMemory(id) && !writeMemory(id, null) ? "cleanup" : null);
       return true;
+    } catch {
+      if (generation === sequence.current) {
+        setSnapshot(null);
+        setProblem("write");
+      }
+      return false;
     } finally {
       writing.current = false;
       setSaving(false);
@@ -64,5 +74,7 @@ export function useReviewMemory(id?: string) {
   }
 
   return { state, problem, saving, reload, change,
+    dismissReceipt: () => setReceipt(null),
+    changes: state?.enabled && receipt?.version === state.version ? receipt.lines : [],
     legacy: id && state?.version === null ? readMemory(id) : null };
 }

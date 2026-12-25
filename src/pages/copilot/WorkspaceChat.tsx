@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { aiFetch } from "../../lib/api-client";
-import { duration, historyForChat, localTime, type Answer, type Exchange, type Workload } from "./workspace-logic";
+import { assistantFailure, validAnswer, duration, historyForChat, localTime, type Answer, type Exchange, type Workload } from "./workspace-logic";
 import { ScheduleReview } from "./ScheduleReview";
 import { ReviewMemory } from "./ReviewMemory";
 import { withFeedback } from "./review-memory";
@@ -117,6 +117,7 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
   async function send(question: Question) {
     const text = question.text.trim();
     if (!text || current.current || saving || memory.saving) return;
+    memory.dismissReceipt();
     const controller = new AbortController();
     current.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 35000);
@@ -124,25 +125,28 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
     setFailure(null);
     const request = JSON.stringify({ text, selected_id: question.selected_id, language: "vi",
       workspace: true, history: historyForChat(turns) });
-    const res = await aiFetch<Answer>("/assistant/turn", {
-      method: "POST",
-      signal: controller.signal,
-      body: await currentRequest(request),
-    });
-    window.clearTimeout(timeout);
-    current.current = null;
-    setPending(null);
-    if (!res.ok) {
-      const message = res.status === 403 ? "Gói hiện tại chưa hỗ trợ trợ lý cá nhân."
-        : res.status === 401 ? "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
-        : res.status === 429 ? "Đã chạm giới hạn lượt hỏi. Vui lòng thử lại sau."
-        : "Chưa nhận được phản hồi. Bạn có thể gửi lại câu hỏi.";
-      setFailure({ question, message });
-    } else if (res.data.kind === "confirm") {
-      setFailure({ question, message: "Hãy mở Lịch làm việc để thực hiện thay đổi. Chưa có thao tác nào được áp dụng." });
-    } else {
-      setTurns(prev => [...prev, { question: question.label || text, request, answer: res.data }]);
-      if (input.trim() === text) setInput("");
+    try {
+      const body = await currentRequest(request);
+      controller.signal.throwIfAborted();
+      const res = await aiFetch<Answer>("/assistant/turn", {
+        method: "POST", signal: controller.signal, body,
+      });
+      if (controller.signal.aborted || !res.ok) {
+        setFailure({ question, message: assistantFailure(res.ok ? undefined : res.status, controller.signal.aborted) });
+      } else if (!validAnswer(res.data)) {
+        setFailure({ question, message: "Phản hồi chưa đầy đủ. Hãy thử lại để lấy dữ liệu mới." });
+      } else if (res.data.kind === "confirm") {
+        setFailure({ question, message: "Hãy mở Lịch làm việc để thực hiện thay đổi. Chưa có thao tác nào được áp dụng." });
+      } else {
+        setTurns(prev => [...prev, { question: question.label || text, request, answer: res.data }]);
+        if (input.trim() === text) setInput("");
+      }
+    } catch {
+      setFailure({ question, message: assistantFailure(undefined, controller.signal.aborted) });
+    } finally {
+      window.clearTimeout(timeout);
+      current.current = null;
+      setPending(null);
     }
     requestAnimationFrame(() => editor.current?.focus());
   }
@@ -150,7 +154,7 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
   return <section className="ws-chat" aria-label="Trợ lý cá nhân">
     <header>
       <div><strong>Trợ lý cá nhân</strong><small>Tất cả dự án · Chỉ đổi lịch khi bạn xác nhận</small></div>
-      {!!turns.length && <button disabled={!!pending || saving || memory.saving} onClick={() => { setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
+      {!!turns.length && <button disabled={!!pending || saving || memory.saving} onClick={() => { memory.dismissReceipt(); setTurns([]); setFailure(null); setInput(""); }}>Hỏi lại từ đầu</button>}
       <button type="button" className="ws-scan" disabled={!!pending || saving || memory.saving}
         onClick={() => void send({ text: scanQuestion })}>Rà soát lịch</button>
       <Link to="/schedule">Lịch làm việc ↗</Link>
@@ -186,6 +190,10 @@ export function WorkspaceChat({ userId }: { userId?: string }) {
         {failure && <div role="alert">{failure.message} <button onClick={() => void send(failure.question)}>Thử lại</button></div>}
       </div>
     </div>
+    {memory.changes.length > 0 && <div className="ws-feedback-receipt" role="status">
+        <strong>Phản hồi vừa lưu</strong>
+      {memory.changes.map(line => <small key={line}>{line}</small>)}
+      </div>}
     <form onSubmit={e => { e.preventDefault(); void send({ text: input }); }}>
       <div>
         <textarea ref={editor} rows={1} maxLength={500} disabled={!!pending || saving || memory.saving}

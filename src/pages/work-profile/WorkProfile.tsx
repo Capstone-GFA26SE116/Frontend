@@ -11,6 +11,7 @@ import {
   type WorkProfileSchedulingSource,
 } from "../../lib/api-client";
 import { useAuth } from "../../auth/useAuth";
+import { LearningHistory } from "./LearningHistory";
 import { ReviewPreferences } from "./ReviewPreferences";
 import "./work-profile.css";
 
@@ -155,6 +156,11 @@ function hourSourceLabel(
 
 export function WorkProfilePage() {
   const { user } = useAuth();
+  return <AccountWorkProfile key={user?.id} />;
+}
+
+function AccountWorkProfile() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   /** days chỉ nhận 30 hoặc 90 (mặc định 90). */
@@ -270,7 +276,7 @@ export function WorkProfilePage() {
   const topHours = (data?.productive_hours?.top_hours ?? []).slice(0, 6);
 
   const latest = data?.latest_update ?? null;
-  const recent = (data?.recent_duration_examples ?? []).slice(0, 3);
+  const recent = (data?.recent_duration_examples ?? []).filter(row => !row.domain_id || row.domain_id === domainId);
   const rhythm = data?.daily_rhythm ?? null;
   const rhythmReady =
     rhythm !== null &&
@@ -424,6 +430,12 @@ export function WorkProfilePage() {
                 )}
               </article>
             )}
+
+            {!loading && selectedDomain && <LearningHistory
+              key={domainId + "-" + days}
+              rows={recent} name={selectedDomain.name} days={days}
+              timeZone={data.settings?.time_zone}
+            />}
 
             {/* ============ Thời lượng theo loại việc ============ */}
             <article
@@ -908,46 +920,7 @@ export function WorkProfilePage() {
               )}
             </article>
 
-            {/* ============ Công việc gần đây ============ */}
-            <article
-              className={"wp-card wp-card--wide wp-anim" + (mounted ? " is-in" : "")}
-              style={getDelay(6)}
-            >
-              <div className="wp-card__head">
-                <span className="wp-card__eyebrow">Recent work</span>
-                <span className="wp-tag">Up to 3 pairs</span>
-              </div>
 
-              {recent.length === 0 ? (
-                <p className="wp-card__hint">
-                  {domainId
-                    ? "No estimated / actual pairs for this work type yet."
-                    : "Pick a work type to see recent examples."}
-                </p>
-              ) : (
-                <ul className="wp-recent">
-                  {recent.map((r, i) => (
-                    <li className="wp-recent__item" key={r.task_id ?? i}>
-                      <div className="wp-recent__main">
-                        <span className="wp-recent__title">
-                          {r.task_title ?? "Untitled task"}
-                        </span>
-                        <span className="wp-recent__date wp-mono">
-                          {fmtDateTime(r.learned_at)}
-                        </span>
-                      </div>
-                      <div className="wp-recent__nums wp-mono">
-                        <span>{fmtMinutes(r.estimated_minutes)}</span>
-                        <span className="wp-arrow">→</span>
-                        <span className="wp-recent__actual">
-                          {fmtMinutes(r.actual_minutes)}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </article>
           </div>
         )}
 

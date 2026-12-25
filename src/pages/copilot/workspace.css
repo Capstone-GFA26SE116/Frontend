@@ -87,3 +87,17 @@
 .ws-periods { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
 .ws-periods div { background: var(--aic-soft); border: 1px solid var(--aic-border); border-radius: 8px; padding: 10px; }
 .ws-periods b { font-weight: 500; color: var(--aic-ink); }
+.ws-move .ws-why {
+  margin-top: 6px; padding: 8px 12px; border-radius: 8px;
+  background: var(--aic-soft); line-height: 1.55; font-variant-numeric: tabular-nums;
+}
+.ws-why summary { font-weight: 500; }
+.ws-why summary:focus-visible { outline: 2px solid var(--aic-primary); outline-offset: 3px; }
+.ws-why ul { margin: 8px 0 2px; }
+.ws-why li + li { margin-top: 4px; }
+.ws-feedback-receipt {
+  width: min(100%, 760px); margin: 0 auto 12px; padding: 10px 14px;
+  background: var(--aic-primary-wash); border-radius: 8px; font-size: 13px;
+  line-height: 1.6; max-height: 110px; overflow-y: auto; flex-shrink: 0;
+}
+.ws-feedback-receipt strong { color: var(--aic-primary-soft); }

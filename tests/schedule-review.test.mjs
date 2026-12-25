@@ -118,3 +118,47 @@ test("an invalid second move stops the entire selection before the first write",
     assert.deepEqual(f.writes, []);
   }
 });
+
+test("a later slot already locked or unavailable prevents all writes", async () => {
+  for (const patch of [{status:"Done"}, {isManualOverride:true}, {groupSubTaskId:"x"}, null]) {
+    const f = fixture();
+    if (patch) Object.assign(f.slots.two, patch);
+    else delete f.slots.two;
+    assert.equal((await f.run()).problem, patch ? "stale" : "unavailable");
+    assert.deepEqual(f.writes, []);
+  }
+});
+
+test("check again before each later write even after a successful preflight", async () => {
+  const f = fixture();
+  const update = f.api.update;
+  f.api.update = (id, body) => {
+    f.slots.two.status = "InProgress";
+    return update(id, body);
+  };
+  assert.deepEqual(await f.run(), {saved:["one"], problem:"stale"});
+  assert.deepEqual(f.writes, ["one"]);
+});
+
+test("a lost response never causes a second PUT or a false success", async () => {
+  const f = fixture();
+  const update = f.api.update;
+  f.api.update = async (id, body) => { await update(id, body); throw Error("offline"); };
+  assert.deepEqual(await f.run(), {saved:[],problem:"unverified"});
+  assert.deepEqual(f.writes, ["one"]);
+  assert.equal((await f.run()).problem, "stale");
+  assert.deepEqual(f.writes, ["one"]);
+});
+
+test("do not reuse a preview if a different time off or duplicate slot is returned", async () => {
+  for (const refresh of [
+    changes => ({ changes, absence:changes[0].proposed }),
+    changes => ({ changes:[...changes, changes[0]] }),
+    changes => ({ changes, window_end:changes[0].proposed.end }),
+  ]) {
+    const f = fixture();
+    f.api.refresh = async () => refresh(f.changes);
+    assert.equal((await f.run()).problem, "stale");
+    assert.deepEqual(f.writes, []);
+  }
+});

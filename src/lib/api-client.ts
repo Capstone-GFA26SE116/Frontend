@@ -3894,6 +3894,10 @@ export interface WorkProfileDailyRhythm {
 }
 
 export interface WorkProfileDurationExample {
+  domain_id?: string;
+  previous_k?: number | null;
+  current_k?: number | null;
+  scheduling_impact?: WorkProfileSchedulingImpact | null;
   task_id: string | null;
   task_title: string | null;
   learned_at: string | null;
